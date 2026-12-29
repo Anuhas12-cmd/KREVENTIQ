@@ -2,7 +2,7 @@
   <img src="docs/assets/hero.svg" width="100%" alt="KREVENTIQ — Follow an answer back to its source." />
 </p>
 
-<h1 align="center">KREVENTIQ - Knowledge Retrieval and Verification with Neural graphs and Temporal Intelligence Querying System</h1>
+<h1 align="center">KREVENTIQ</h1>
 
 <p align="center">
   <strong>Learn retrieval-augmented generation by following the evidence.</strong><br>
