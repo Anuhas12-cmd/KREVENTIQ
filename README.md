@@ -30,21 +30,22 @@
 
 **How many books can I borrow?** The [Moonleaf handbook](documents/moonleaf.pdf) says five. The [digital guide](documents/digital_guide.pdf) says three. Both answers make sense once you know which one covers e-books.
 
-Try the same question two ways in the local chatbot. Here’s an excerpt from a run with the included [notes](notes.txt).
+Change one word and watch the selected document change. Here are two answers from the local PDF chatbot.
 
 ```text
-You: What is the borrowing limit?
-1. Retrieved: Each member may borrow up to 5 books at a time.
-3. KREVENTIQ: The borrowing limit is 5 books at a time.
+You: How many books can I borrow?
+Matched: ['books', 'borrow']
+KREVENTIQ: You can borrow up to 5 books.
+Retrieved source: moonleaf.pdf | Page 2 | Chunk 1
 
-You: How many books can I take home?
-No matching topic. Try a phrase from notes.txt. Model skipped.
+You: How many e-books can I borrow?
+Matched: ['borrow', 'e-books']
+KREVENTIQ: You can borrow up to 3 e-books.
+Retrieved source: digital_guide.pdf | Page 1 | Chunk 1
 ```
 
-The first question contains the topic phrase `borrowing limit`. The second has the same intent but misses the phrase. The terminal also prints the full prompt between steps 1 and 3, so you can tell whether an error happened during search or generation.
-
 > [!NOTE]
-> **Phase 2 · Lesson 5** — The chatbot reads `notes.txt`. The PDF processor separately builds `chunks.json`. The next milestone is to answer from those passages and cite the page that supports each answer.
+> **Phase 2 · Lesson 6** — Each distinct keyword shared by the question and a passage earns one point. A single winner goes to Qwen. Try `borrow` to see a tie or `parking fees` to see a miss. Both skip generation.
 
 ## Quick start
 
@@ -83,7 +84,7 @@ Install the CPU runtime and download the [Qwen2.5 0.5B Instruct GGUF model](http
 uv pip install --only-binary :all: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.21
 curl.exe -fLsS --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o model.gguf
 if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db') { throw 'Model verification failed' }
-.\.venv\Scripts\python.exe kreventiq.py
+.\.venv\Scripts\python.exe pdf_chat.py
 ```
 
 Run the two questions from the [demo](#demo). Type `exit` to quit. If the model reports a smaller context window, the demo intentionally uses 1,024 tokens.
@@ -130,19 +131,20 @@ Each proposed module asks a different question about the same library policies.
 
 ## Architecture
 
-KREVENTIQ runs two local programs. The dashed arrow shows the planned connection between them.
+The PDF processor writes a local file that the chatbot loads at startup.
 
-[![PDF ingestion saves passages to chunks.json. Local chat searches notes.txt and sends a matching note and question to Qwen. PDF retrieval is planned.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
+[![PDF ingestion saves passages to chunks.json. Local chat searches chunks.json and sends the best matching passage and question to Qwen.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
 
 - **PDF ingestion** keeps each passage on one page so its source stays traceable. A rule that continues onto the next page may lose context.
-- **Local chat** uses the first matching topic in `notes.txt`. Adding a PDF changes the saved passages after ingestion, but it won’t change chat answers yet.
+- **Local chat** prints the matching words, prompt, answer and source. After changing PDFs, rerun `process_documents.py` and restart `pdf_chat.py`.
 
 <details>
-<summary><b>Explore the six Python scripts</b></summary>
+<summary><b>Explore the seven Python scripts</b></summary>
 
 | Script | What to look for |
 | --- | --- |
-| [kreventiq.py](kreventiq.py) | Follow a question through retrieval, prompt construction and local generation. |
+| [pdf_chat.py](pdf_chat.py) | Rank PDF passages and cite the selected page. |
+| [kreventiq.py](kreventiq.py) | Compare with the original notes chatbot and inspect the shared generation function. |
 | [read_pdf.py](read_pdf.py) | Extract text and preserve page numbers with PyMuPDF. |
 | [clean_text.py](clean_text.py) | Compare raw and cleaned handbook pages. |
 | [chunk_text.py](chunk_text.py) | Compare fixed word windows with one rule per chunk. |
@@ -159,8 +161,8 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 | --- | --- |
 | Inspect retrieved notes, prompts and answers from a local model | Complete |
 | Extract, clean and chunk multiple PDFs with page metadata | Complete |
-| Search PDF passages by keyword and cite them in chat | **Next** |
-| Evaluate embeddings, hybrid search and reranking against the keyword baseline | Planned |
+| Search PDF passages by keyword and cite them in chat | Complete |
+| Evaluate embeddings, hybrid search and reranking against the keyword baseline | **Next** |
 | Store vectors in PostgreSQL with pgvector and build a FastAPI and React workspace | Planned |
 | Implement and evaluate Verity, Chronos and Neuron | Planned |
 
@@ -169,7 +171,7 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 <details>
 <summary><b>Can I change an answer without retraining the model?</b></summary>
 
-Yes. Ask about the borrowing limit, change 5 to 7 in `notes.txt`, save, and ask again. The program rereads the file on every question. Restore 5 when finished.
+Yes. For PDF chat, update your documents, rebuild the JSON and restart chat. In the original `kreventiq.py` exercise, ask about the borrowing limit, change 5 to 7 in `notes.txt`, save, and ask again. The program rereads the file on every question. Restore 5 when finished.
 
 </details>
 
@@ -190,7 +192,7 @@ The processor skips unreadable and password-protected PDFs. It searches the top 
 <details>
 <summary><b>Can I trust every answer?</b></summary>
 
-The chatbot uses the first matching topic and has no conversation memory. The small model can still misread a correct note. Compare the response with the retrieved passage printed above it.
+The chatbot searches for shared words and has no conversation memory. A page reference identifies the passage sent to Qwen. The passage may be irrelevant or the model may misread it. Compare the response with the retrieved passage printed above it.
 
 </details>
 
