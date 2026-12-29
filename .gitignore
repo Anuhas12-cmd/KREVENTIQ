@@ -1,0 +1,8 @@
+.venv/
+*.gguf
+__pycache__/
+.env
+chunks.json
+documents/*
+!documents/moonleaf.pdf
+!documents/digital_guide.pdf
