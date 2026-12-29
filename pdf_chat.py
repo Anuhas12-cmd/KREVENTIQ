@@ -1,5 +1,6 @@
-"""Phase 2, lesson 6. Ask questions about the passages in chunks.json."""
+"""Ask questions about PDF passages with semantic or keyword retrieval."""
 
+import argparse
 import json
 import re
 
@@ -55,6 +56,9 @@ def augment(question, chunk):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keyword", action="store_true", help="Use Phase 2 keyword scoring")
+    args = parser.parse_args()
     try:
         chunks = load_chunks()
     except (OSError, json.JSONDecodeError):
@@ -64,25 +68,43 @@ def main():
         print("No passages. Add readable PDFs and run process_documents.py.")
         return
 
+    if not args.keyword:
+        from semantic import SemanticSearch, select
+        if not (FOLDER / ".models/model.onnx").exists() or not (FOLDER / ".models/tokenizer.json").exists():
+            print("Run python semantic.py to download the encoder, or use --keyword.")
+            return
+        search = SemanticSearch(chunks)
+        print("Semantic search | Passage vectors:", search.vectors.shape)
+    else:
+        print("Keyword search")
     print(f"KREVENTIQ | Loaded {len(chunks)} passages. Type exit to quit.")
     model = None
     while True:
         question = input("\nYou: ").strip()
         if question.casefold() == "exit":
             break
-        print("Keywords:", sorted(keywords(question)))
-        matches = retrieve(question, chunks)
+        if not question:
+            continue
+        if args.keyword:
+            print("Keywords:", sorted(keywords(question)))
+            matches = retrieve(question, chunks)
+        else:
+            ranked = search.rank(question)
+            for score, candidate in ranked[:3]:
+                print(f"Cosine {score:.3f} | {citation(candidate)}")
+            matches = select(ranked)
         if not matches:
             print("No matching passage. Try words used in the PDF.")
             continue
         if len(matches) > 1:
-            print("Several passages tied. Add a more specific keyword.")
+            print("Several passages scored similarly. Please narrow your question.")
             for chunk in matches[:3]:
                 print(citation(chunk), "-", chunk["text"])
             continue
 
         chunk = matches[0]
-        print("Matched:", sorted(keywords(question) & keywords(chunk["text"])))
+        if args.keyword:
+            print("Matched:", sorted(keywords(question) & keywords(chunk["text"])))
         prompt = augment(question, chunk)
         print("\nPrompt sent to the local model:\n", prompt, sep="")
         if model is None:

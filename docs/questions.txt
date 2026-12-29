@@ -1,0 +1,17 @@
+m1|What are the library hours?
+m2|How many books can I borrow?
+d1|How many e-books can I borrow?
+m3|How long can I reserve study rooms?
+m2|When are books due?
+d1|How long do digital loans last?
+d2|How long do I have to claim a copy?
+m1|When does the library shut?
+m2|What is the maximum number of printed volumes I can take home?
+d1|Can I check out electronic titles?
+m3|Where do I book a workspace?
+d2|How much time do I get to pick up a hold?
+m1|When does the facility commence operations?
+-|What are the parking fees?
+-|Who won the World Cup?
+-|Where is the nearest airport?
+-|What is the WiFi password?

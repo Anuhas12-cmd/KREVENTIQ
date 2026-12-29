@@ -39,7 +39,7 @@
   <path class="link" d="M255 140H292"/><path class="link" d="M521 140H558"/><path class="link" d="M787 140H824"/>
   <path d="M939 209V247Q939 259 927 259H419Q407 259 407 271V347" fill="none" stroke="#ffda8d" stroke-width="2.5" marker-end="url(#bridge)"/>
   <rect x="527" y="240" width="292" height="38" rx="19" fill="#302b2b"/>
-  <text x="673" y="266" style="fill:#ffda8d;font-size:18px">Load saved passages</text>
+  <text x="673" y="266" style="fill:#ffda8d;font-size:18px">Embed saved passages</text>
   <text x="34" y="326" class="lane lilac">02   LOCAL CHAT</text>
   <text x="1046" y="326" class="file">pdf_chat.py</text>
   <g fill="#201f40" stroke="#514c80" stroke-width="1.5">
@@ -56,10 +56,10 @@
     <path d="M934 371V377M944 371V377M934 401V407M944 401V407M921 384H927M921 394H927M951 384H957M951 394H957"/>
   </g>
   <text x="141" y="437">Question</text><text x="141" y="465" class="sub">Terminal input</text>
-  <text x="407" y="437">Rank passages</text><text x="407" y="465" class="sub">Keyword overlap</text>
+  <text x="407" y="437">Rank passages</text><text x="407" y="465" class="sub">BGE + cosine</text>
   <text x="673" y="437">Build prompt</text><text x="673" y="465" class="sub">Question + passage</text>
   <text x="939" y="437">Qwen2.5 0.5B</text><text x="939" y="465" class="sub">Generate answer</text>
   <path class="link" d="M255 422H292"/><path class="link" d="M521 422H558"/><path class="link" d="M787 422H824"/>
   <path class="link" d="M407 491V516Q407 529 420 529H452"/>
-  <text x="467" y="536" class="sub" style="text-anchor:start">Tie or no match? Skip generation and ask again.</text>
+  <text x="467" y="536" class="sub" style="text-anchor:start">Close or weak scores? Skip generation and ask again.</text>
 </svg>

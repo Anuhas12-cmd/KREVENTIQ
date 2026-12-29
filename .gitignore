@@ -2,6 +2,7 @@
 *.gguf
 __pycache__/
 .env
+.models/
 chunks.json
 documents/*
 !documents/moonleaf.pdf

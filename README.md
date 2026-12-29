@@ -30,22 +30,20 @@
 
 **How many books can I borrow?** The [Moonleaf handbook](documents/moonleaf.pdf) says five. The [digital guide](documents/digital_guide.pdf) says three. Both answers make sense once you know which one covers e-books.
 
-Change one word and watch the selected document change. Here are two answers from the local PDF chatbot.
+Try **What is the maximum number of printed volumes I can take home?** The handbook uses different words, but semantic search finds the right passage.
 
 ```text
-You: How many books can I borrow?
-Matched: ['books', 'borrow']
-KREVENTIQ: You can borrow up to 5 books.
-Retrieved source: moonleaf.pdf | Page 2 | Chunk 1
+You: What is the maximum number of printed volumes I can take home?
+Cosine 0.654 | moonleaf.pdf | Page 2 | Chunk 1
+Cosine 0.630 | digital_guide.pdf | Page 1 | Chunk 1
+Cosine 0.615 | digital_guide.pdf | Page 1 | Chunk 2
 
-You: How many e-books can I borrow?
-Matched: ['borrow', 'e-books']
-KREVENTIQ: You can borrow up to 3 e-books.
-Retrieved source: digital_guide.pdf | Page 1 | Chunk 1
+KREVENTIQ: You can take home up to 5 books at a time, and books are due 14 days after checkout.
+Retrieved source: moonleaf.pdf | Page 2 | Chunk 1
 ```
 
 > [!NOTE]
-> **Phase 2 · Lesson 6** — Each distinct keyword shared by the question and a passage earns one point. A single winner goes to Qwen. Try `borrow` to see a tie or `parking fees` to see a miss. Both skip generation.
+> **Phase 3 · Semantic search** — The chatbot embeds each passage on startup and ranks it by cosine similarity to your question. Use `--keyword` to compare the Phase 2 baseline, which finds no matching words for this example.
 
 ## Quick start
 
@@ -75,21 +73,44 @@ The two sample PDFs produce **four pages and five chunks**. Open `chunks.json` a
 Add a text-based PDF directly to [documents/](documents/) and rerun the command. Each run replaces `chunks.json`. The script reports unreadable files and pages without extractable text. Scanned pages may require OCR. The cleaner recognizes the sample handbook's headers and footers, so inspect the output for other layouts.
 
 <details>
-<summary><b>2. Add the local chatbot · optional 491 MB download</b></summary>
+<summary><b>2. Add semantic search and local chat · about 625 MB of models</b></summary>
 
 
 Install the CPU runtime and download the [Qwen2.5 0.5B Instruct GGUF model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) (about 491 MB). The checksum verifies the specific model file used in this project.
 
 ```powershell
+uv pip install -r requirements-semantic.txt
+.\.venv\Scripts\python.exe semantic.py
 uv pip install --only-binary :all: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.21
 curl.exe -fLsS --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o model.gguf
 if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db') { throw 'Model verification failed' }
 .\.venv\Scripts\python.exe pdf_chat.py
 ```
 
-Run the two questions from the [demo](#demo). Type `exit` to quit. If the model reports a smaller context window, the demo intentionally uses 1,024 tokens.
+Run the question from the [demo](#demo). Type `exit` to quit. If the model reports a smaller context window, the demo intentionally uses 1,024 tokens.
 
 </details>
+
+## Semantic search experiment
+
+[BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) encodes English text locally via ONNX Runtime. Run `semantic.py` once to download and verify the pinned encoder and tokenizer. [Qwen](kreventiq.py) writes the response using the retrieved passage.
+
+```powershell
+.\.venv\Scripts\python.exe evaluate.py
+.\.venv\Scripts\python.exe -m unittest -v test_semantic
+.\.venv\Scripts\python.exe pdf_chat.py --keyword
+```
+
+| Sample check | Keyword | Semantic |
+| --- | ---: | ---: |
+| Single correct passage selected | 9/13 | 11/13 |
+| Unrelated questions skipped | 4/4 | 4/4 |
+
+[Evaluation questions](docs/questions.txt) use the bundled samples only. Labels m1–m3 refer to handbook pages, d1–d2 to digital guide chunks and `-` to no match. We chose the cutoffs on these examples. The results measure retrieval on this small set, not general accuracy or answer quality. The evaluation prints a score chart and each method’s misses.
+
+**How ranking works.** Each passage and question becomes a vector of 384 numbers. Divide each vector by its length, then sum the products of corresponding coordinates. This dot product of unit vectors is cosine similarity. A higher score means closer directions, not a probability. The chatbot skips scores below 0.55 and asks for clarification when the top two are less than 0.01 apart. Only the winning passage reaches the generator.
+
+Vectors live in memory and are rebuilt each session. Search compares every passage. Inputs are truncated to 512 encoder tokens. Recheck the cutoffs for other document collections.
 
 ## Chunking experiment
 
@@ -136,13 +157,15 @@ The PDF processor writes a local file that the chatbot loads at startup.
 [![PDF ingestion saves passages to chunks.json. Local chat searches chunks.json and sends the best matching passage and question to Qwen.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
 
 - **PDF ingestion** keeps each passage on one page so its source stays traceable. A rule that continues onto the next page may lose context.
-- **Local chat** prints the matching words, prompt, answer and source. After changing PDFs, rerun `process_documents.py` and restart `pdf_chat.py`.
+- **Local chat** prints similarity scores or matching words, prompt, answer and source. After changing PDFs, rerun `process_documents.py` and restart `pdf_chat.py`.
 
 <details>
-<summary><b>Explore the seven Python scripts</b></summary>
+<summary><b>Explore the Python scripts</b></summary>
 
 | Script | What to look for |
 | --- | --- |
+| [semantic.py](semantic.py) | Download the encoder, embed passages and rank by cosine similarity. |
+| [evaluate.py](evaluate.py) | Compare the two retrieval methods on labeled questions. |
 | [pdf_chat.py](pdf_chat.py) | Rank PDF passages and cite the selected page. |
 | [kreventiq.py](kreventiq.py) | Compare with the original notes chatbot and inspect the shared generation function. |
 | [read_pdf.py](read_pdf.py) | Extract text and preserve page numbers with PyMuPDF. |
@@ -162,8 +185,10 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 | Inspect retrieved notes, prompts and answers from a local model | Complete |
 | Extract, clean and chunk multiple PDFs with page metadata | Complete |
 | Search PDF passages by keyword and cite them in chat | Complete |
-| Evaluate embeddings, hybrid search and reranking against the keyword baseline | **Next** |
-| Store vectors in PostgreSQL with pgvector and build a FastAPI and React workspace | Planned |
+| Evaluate semantic retrieval against the keyword baseline | Complete |
+| Persist vectors and introduce indexed search with pgvector | **Next** |
+| Evaluate hybrid search and reranking | Planned |
+| Build a FastAPI and React workspace | Planned |
 | Implement and evaluate Verity, Chronos and Neuron | Planned |
 
 ## FAQ
@@ -192,7 +217,7 @@ The processor skips unreadable and password-protected PDFs. It searches the top 
 <details>
 <summary><b>Can I trust every answer?</b></summary>
 
-The chatbot searches for shared words and has no conversation memory. A page reference identifies the passage sent to Qwen. The passage may be irrelevant or the model may misread it. Compare the response with the retrieved passage printed above it.
+The chatbot ranks passages by meaning or shared words and has no conversation memory. A page reference identifies the passage sent to Qwen. The passage may be irrelevant or the model may misread it. Compare the response with the retrieved passage printed above it.
 
 </details>
 
