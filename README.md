@@ -12,7 +12,9 @@
 <p align="center">
   <a href="#demo">Demo</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#chunking-experiment">Experiment</a> ·
+  <a href="#persistent-search">Database</a> ·
+  <a href="#semantic-search-experiment">Semantic search</a> ·
+  <a href="#chunking-experiment">Chunking</a> ·
   <a href="#three-planned-rag-systems">Three RAG systems</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#roadmap">Roadmap</a> ·
@@ -22,6 +24,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.12-326e9b?logo=python&amp;logoColor=white" alt="Python 3.12">
   <img src="https://img.shields.io/badge/PDF-PyMuPDF-147764" alt="PDF extraction with PyMuPDF">
+  <img src="https://img.shields.io/badge/PostgreSQL_16-pgvector-336791?logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16 with pgvector">
   <img src="https://img.shields.io/badge/Qwen2.5-0.5B-6954ac" alt="Qwen2.5 0.5B">
   <img src="https://img.shields.io/badge/API_key-none_required-155d68" alt="No API key required">
 </p>
@@ -76,12 +79,19 @@ Add a text-based PDF directly to [documents/](documents/) and rerun the command.
 <summary><b>2. Add semantic search and local chat · about 625 MB of models</b></summary>
 
 
-Install the CPU runtime and download the [Qwen2.5 0.5B Instruct GGUF model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) (about 491 MB). The checksum verifies the specific model file used in this project.
+The Windows setup includes PostgreSQL and pgvector. No separate database installation or Docker setup is required. First, download the embedding model and build the index.
 
 ```powershell
 uv pip install -r requirements-semantic.txt -r requirements-db.txt
 .\.venv\Scripts\python.exe semantic.py
 .\.venv\Scripts\python.exe vector_store.py
+```
+
+With the sample PDFs, the first run prints `Embedded 5 | Reused 0 | Removed 0`. Run the last command again to check that the index persists. You should see `Embedded 0 | Reused 5 | Removed 0`.
+
+Next, install the CPU runtime and download the [Qwen2.5 0.5B Instruct GGUF model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) (about 491 MB). The checksum verifies the model file.
+
+```powershell
 uv pip install --only-binary :all: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.21
 curl.exe -fLsS --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o model.gguf
 if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db') { throw 'Model verification failed' }
@@ -96,7 +106,9 @@ Run the question from the [demo](#demo). Type `exit` to quit. If the model repor
 
 [vector_store.py](vector_store.py) indexes the latest `chunks.json` in PostgreSQL 16 with pgvector. The first sample run embeds five passages. A second run reuses all five. Each row stores its PDF name, page, chunk number, text, content hash, encoder version and 384-dimensional vector.
 
-**After changing PDFs**, exit chat and run these commands in order.
+**For everyday use**, start chat with `.\.venv\Scripts\python.exe pdf_chat.py`. The saved index survives restarts.
+
+**After changing PDFs**, exit chat and rebuild the JSON. Check for skipped files before running the indexer. It removes any passages missing from a nonempty snapshot.
 
 ```powershell
 .\.venv\Scripts\python.exe process_documents.py
@@ -104,7 +116,7 @@ Run the question from the [demo](#demo). Type `exit` to quit. If the model repor
 .\.venv\Scripts\python.exe pdf_chat.py
 ```
 
-The JSON snapshot defines the collection. Check the processor output before syncing. Passages missing from a nonempty snapshot are removed, including any from skipped files. Empty snapshots are rejected to protect the last working index. Updated text and encoder changes trigger re-embedding. A failed sync rolls back the transaction.
+The indexer rejects empty snapshots to protect the last working index. Updated text and encoder changes trigger re-embedding. A failed sync rolls back the transaction.
 
 | Mode | How it searches |
 | --- | --- |
@@ -190,6 +202,8 @@ The processor writes JSON. The indexer syncs it to PostgreSQL, where the chatbot
 | Script | What to look for |
 | --- | --- |
 | [semantic.py](semantic.py) | Download the encoder, embed passages and rank by cosine similarity. |
+| [vector_store.py](vector_store.py) | Sync changed passages, build the HNSW index and retrieve the closest matches. |
+| [local_postgres.py](local_postgres.py) | Start and stop the local database while preserving its data. |
 | [evaluate.py](evaluate.py) | Compare the two retrieval methods on labeled questions. |
 | [pdf_chat.py](pdf_chat.py) | Rank PDF passages and cite the selected page. |
 | [kreventiq.py](kreventiq.py) | Compare with the original notes chatbot and inspect the shared generation function. |
