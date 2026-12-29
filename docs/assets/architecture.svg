@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="568" viewBox="0 0 1080 568">
+  <title>KREVENTIQ local architecture</title>
+  <desc>PDFs are extracted, cleaned and split into chunks.json. In a separate program a question is matched to notes.txt. A match goes into a prompt for Qwen. No match skips generation. Searching PDF chunks is planned.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#9fb6ce"/>
+    </marker>
+    <marker id="future" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#ffda8d"/>
+    </marker>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;text-anchor:middle;fill:#f4f8ff;font-size:23px;font-weight:bold}
+      .sub{font-size:19px;font-weight:normal;fill:#c3d2e3}
+      .lane{font-size:19px;letter-spacing:2px;text-anchor:start}
+      .file{font-family:Consolas,monospace;font-size:18px;font-weight:normal;text-anchor:end;fill:#b8c9dc}
+      .mint{fill:#83ebd6}.lilac{fill:#c9bdff}
+      .link{fill:none;stroke:#9fb6ce;stroke-width:2.5;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1080" height="568" rx="22" fill="#0c172b"/>
+  <text x="34" y="48" class="lane mint">01   PDF INGESTION</text>
+  <text x="1046" y="48" class="file">process_documents.py</text>
+  <g fill="#112c37" stroke="#30635f" stroke-width="1.5">
+    <rect x="34" y="72" width="214" height="136" rx="14"/>
+    <rect x="300" y="72" width="214" height="136" rx="14"/>
+    <rect x="566" y="72" width="214" height="136" rx="14"/>
+    <rect x="832" y="72" width="214" height="136" rx="14"/>
+  </g>
+  <g fill="none" stroke="#83ebd6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M124 119V94H136L141 99H158V119Z M124 104H158"/>
+    <path d="M395 123V91H412L419 98V123Z M411 91V99H419M401 106H413M401 113H410"/>
+    <path d="M657 95H680V104H657Z M666 111H689V120H666Z"/>
+    <path d="M935 92Q929 92 929 98V102Q929 107 923 107Q929 107 929 112V116Q929 122 935 122 M943 92Q949 92 949 98V102Q949 107 955 107Q949 107 949 112V116Q949 122 943 122"/>
+  </g>
+  <text x="141" y="155">documents/</text><text x="141" y="183" class="sub">Local PDF files</text>
+  <text x="407" y="155">Extract &amp; clean</text><text x="407" y="183" class="sub">Page by page</text>
+  <text x="673" y="155">40-word chunks</text><text x="673" y="183" class="sub">8-word overlap</text>
+  <text x="939" y="155">chunks.json</text><text x="939" y="183" class="sub">Text, source, page</text>
+  <path class="link" d="M255 140H292"/><path class="link" d="M521 140H558"/><path class="link" d="M787 140H824"/>
+  <path d="M939 209V247Q939 259 927 259H419Q407 259 407 271V347" fill="none" stroke="#ffda8d" stroke-width="2.5" stroke-dasharray="7 7" marker-end="url(#future)"/>
+  <rect x="527" y="240" width="292" height="38" rx="19" fill="#302b2b"/>
+  <text x="673" y="266" style="fill:#ffda8d;font-size:18px">Planned PDF retrieval</text>
+  <text x="34" y="326" class="lane lilac">02   LOCAL CHAT</text>
+  <text x="1046" y="326" class="file">kreventiq.py</text>
+  <g fill="#201f40" stroke="#514c80" stroke-width="1.5">
+    <rect x="34" y="354" width="214" height="136" rx="14"/>
+    <rect x="300" y="354" width="214" height="136" rx="14"/>
+    <rect x="566" y="354" width="214" height="136" rx="14"/>
+    <rect x="832" y="354" width="214" height="136" rx="14"/>
+  </g>
+  <g fill="none" stroke="#c9bdff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M125 376H157V398H139L130 405V398H125Z M133 385H149"/>
+    <circle cx="404" cy="386" r="11"/><path d="M412 394L423 405"/>
+    <path d="M658 378L668 388L658 398M673 400H688"/>
+    <rect x="927" y="377" width="24" height="24" rx="4"/>
+    <path d="M934 371V377M944 371V377M934 401V407M944 401V407M921 384H927M921 394H927M951 384H957M951 394H957"/>
+  </g>
+  <text x="141" y="437">Question</text><text x="141" y="465" class="sub">Terminal input</text>
+  <text x="407" y="437">Match a topic</text><text x="407" y="465" class="sub">Search notes.txt</text>
+  <text x="673" y="437">Build prompt</text><text x="673" y="465" class="sub">Question + note</text>
+  <text x="939" y="437">Qwen2.5 0.5B</text><text x="939" y="465" class="sub">Generate answer</text>
+  <path class="link" d="M255 422H292"/><path class="link" d="M521 422H558"/><path class="link" d="M787 422H824"/>
+  <path class="link" d="M407 491V516Q407 529 420 529H452"/>
+  <text x="467" y="536" class="sub" style="text-anchor:start">No match? Skip generation and ask again.</text>
+</svg>

@@ -130,28 +130,12 @@ Each proposed module asks a different question about the same library policies.
 
 ## Architecture
 
-Solid arrows show the working paths. The dotted line marks the next integration.
+KREVENTIQ runs two local programs. The dashed arrow shows the planned connection between them.
 
-```mermaid
-flowchart TD
-    subgraph Ingestion
-        A[PDF folder] --> B[Extract pages]
-        B --> C[Clean text]
-        C --> D[Split into overlapping passages]
-        D --> E[chunks.json]
-    end
-    subgraph Chat
-        F[Question] --> G[Match a topic phrase]
-        H[notes.txt] --> G
-        G -->|Match| I[Build prompt with evidence]
-        G -->|No match| J[Skip generation]
-        I --> K[Local Qwen model]
-        K --> L[Answer]
-    end
-    E -. Planned PDF retrieval .-> I
-```
+[![PDF ingestion saves passages to chunks.json. Local chat searches notes.txt and sends a matching note and question to Qwen. PDF retrieval is planned.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
 
-The ingestion pipeline reads each PDF separately. Chunks contain the filename, page number, position on the page and text. The current window is 40 words with 8 words of overlap. Windows stop at page boundaries, so each passage points to one page. A sentence that spans two pages can lose context.
+- **PDF ingestion** keeps each passage on one page so its source stays traceable. A rule that continues onto the next page may lose context.
+- **Local chat** uses the first matching topic in `notes.txt`. Adding a PDF changes the saved passages after ingestion, but it won’t change chat answers yet.
 
 <details>
 <summary><b>Explore the six Python scripts</b></summary>
