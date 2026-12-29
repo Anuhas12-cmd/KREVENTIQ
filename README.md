@@ -43,7 +43,7 @@ Retrieved source: moonleaf.pdf | Page 2 | Chunk 1
 ```
 
 > [!NOTE]
-> **Phase 3 · Semantic search** — The chatbot embeds each passage on startup and ranks it by cosine similarity to your question. Use `--keyword` to compare the Phase 2 baseline, which finds no matching words for this example.
+> **Phase 4 · Persistent search** — PostgreSQL stores the passage vectors. Chat embeds only the question and requests the three closest passages from pgvector. Use `--keyword` to compare the Phase 2 baseline, which finds no matching words for this example.
 
 ## Quick start
 
@@ -79,8 +79,9 @@ Add a text-based PDF directly to [documents/](documents/) and rerun the command.
 Install the CPU runtime and download the [Qwen2.5 0.5B Instruct GGUF model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) (about 491 MB). The checksum verifies the specific model file used in this project.
 
 ```powershell
-uv pip install -r requirements-semantic.txt
+uv pip install -r requirements-semantic.txt -r requirements-db.txt
 .\.venv\Scripts\python.exe semantic.py
+.\.venv\Scripts\python.exe vector_store.py
 uv pip install --only-binary :all: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.21
 curl.exe -fLsS --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o model.gguf
 if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db') { throw 'Model verification failed' }
@@ -90,6 +91,30 @@ if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00
 Run the question from the [demo](#demo). Type `exit` to quit. If the model reports a smaller context window, the demo intentionally uses 1,024 tokens.
 
 </details>
+
+## Persistent search
+
+[vector_store.py](vector_store.py) indexes the latest `chunks.json` in PostgreSQL 16 with pgvector. The first sample run embeds five passages. A second run reuses all five. Each row stores its PDF name, page, chunk number, text, content hash, encoder version and 384-dimensional vector.
+
+**After changing PDFs**, exit chat and run these commands in order.
+
+```powershell
+.\.venv\Scripts\python.exe process_documents.py
+.\.venv\Scripts\python.exe vector_store.py
+.\.venv\Scripts\python.exe pdf_chat.py
+```
+
+The JSON snapshot defines the collection. Check the processor output before syncing. Passages missing from a nonempty snapshot are removed, including any from skipped files. Empty snapshots are rejected to protect the last working index. Updated text and encoder changes trigger re-embedding. A failed sync rolls back the transaction.
+
+| Mode | How it searches |
+| --- | --- |
+| `pdf_chat.py` | PostgreSQL orders by cosine distance and returns up to three passages. |
+| `pdf_chat.py --memory` | Rebuilds vectors from JSON and compares every passage with NumPy. |
+| `pdf_chat.py --keyword` | Counts shared words in JSON without an embedding model. |
+
+The HNSW index supports approximate nearest-neighbor search. PostgreSQL may choose an exact scan for small collections. The [integration tests](test_vector_store.py) explicitly exercise the index and compare its top three results to exact search on the sample questions. Run all tests with `.\.venv\Scripts\python.exe -m unittest -v`.
+
+**Local development on Windows.** [local_postgres.py](local_postgres.py) starts a password-authenticated, loopback-only server on demand and stops it on normal exit. Run one database command at a time. The database, log and generated password stay under `%LOCALAPPDATA%\KREVENTIQ\postgres-16` in a folder keyed to the checkout path. Moving the checkout creates a separate index. The bundled PostgreSQL 16.2 and pgvector 0.6.2 are for this local exercise. Use a maintained server for deployment.
 
 ## Semantic search experiment
 
@@ -110,7 +135,7 @@ Run the question from the [demo](#demo). Type `exit` to quit. If the model repor
 
 **How ranking works.** Each passage and question becomes a vector of 384 numbers. Divide each vector by its length, then sum the products of corresponding coordinates. This dot product of unit vectors is cosine similarity. A higher score means closer directions, not a probability. The chatbot skips scores below 0.55 and asks for clarification when the top two are less than 0.01 apart. Only the winning passage reaches the generator.
 
-Vectors live in memory and are rebuilt each session. Search compares every passage. Inputs are truncated to 512 encoder tokens. Recheck the cutoffs for other document collections.
+The comparison experiment uses the Phase 3 in-memory implementation. Inputs are truncated to 512 encoder tokens. Recheck the cutoffs for other document collections.
 
 ## Chunking experiment
 
@@ -152,12 +177,12 @@ Each proposed module asks a different question about the same library policies.
 
 ## Architecture
 
-The PDF processor writes a local file that the chatbot loads at startup.
+The processor writes JSON. The indexer syncs it to PostgreSQL, where the chatbot searches for evidence.
 
-[![PDF ingestion saves passages to chunks.json. Local chat searches chunks.json and sends the best matching passage and question to Qwen.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
+[![PDF ingestion saves passages to chunks.json. Local chat searches pgvector and sends the best matching passage and question to Qwen.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
 
 - **PDF ingestion** keeps each passage on one page so its source stays traceable. A rule that continues onto the next page may lose context.
-- **Local chat** prints similarity scores or matching words, prompt, answer and source. After changing PDFs, rerun `process_documents.py` and restart `pdf_chat.py`.
+- **Local chat** prints similarity scores or matching words, prompt, answer and source. After changing PDFs, rerun `process_documents.py` and `vector_store.py`, then restart `pdf_chat.py`.
 
 <details>
 <summary><b>Explore the Python scripts</b></summary>
@@ -186,7 +211,8 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 | Extract, clean and chunk multiple PDFs with page metadata | Complete |
 | Search PDF passages by keyword and cite them in chat | Complete |
 | Evaluate semantic retrieval against the keyword baseline | Complete |
-| Persist vectors and introduce indexed search with pgvector | **Next** |
+| Persist vectors and introduce indexed search with pgvector | Complete |
+| Combine passages and improve citations | **Next** |
 | Evaluate hybrid search and reranking | Planned |
 | Build a FastAPI and React workspace | Planned |
 | Implement and evaluate Verity, Chronos and Neuron | Planned |
@@ -196,7 +222,7 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 <details>
 <summary><b>Can I change an answer without retraining the model?</b></summary>
 
-Yes. For PDF chat, update your documents, rebuild the JSON and restart chat. In the original `kreventiq.py` exercise, ask about the borrowing limit, change 5 to 7 in `notes.txt`, save, and ask again. The program rereads the file on every question. Restore 5 when finished.
+Yes. For PDF chat, update your documents, rebuild the JSON, sync the index and restart chat. In the original `kreventiq.py` exercise, ask about the borrowing limit, change 5 to 7 in `notes.txt`, save, and ask again. The program rereads the file on every question. Restore 5 when finished.
 
 </details>
 

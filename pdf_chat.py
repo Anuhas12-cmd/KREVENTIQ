@@ -57,8 +57,29 @@ def augment(question, chunk):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--keyword", action="store_true", help="Use Phase 2 keyword scoring")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--keyword", action="store_true", help="Phase 2 keyword scoring")
+    mode.add_argument("--memory", action="store_true", help="Phase 3 exact in-memory ranking")
     args = parser.parse_args()
+    if not args.keyword and not all((FOLDER / ".models" / f).exists()
+                                    for f in ("model.onnx", "tokenizer.json")):
+        print("Run python semantic.py to download the encoder, or use --keyword.")
+        return
+
+    if not (args.keyword or args.memory):
+        from local_postgres import database
+        from semantic import Encoder
+        from vector_store import VectorSearch
+        with database() as db:
+            try:
+                search = VectorSearch(db, Encoder())
+            except ValueError as error:
+                print(error)
+                return
+            print(f"PostgreSQL | {search.count} saved passages")
+            chat(search=search)
+        return
+
     try:
         chunks = load_chunks()
     except (OSError, json.JSONDecodeError):
@@ -67,17 +88,17 @@ def main():
     if not chunks:
         print("No passages. Add readable PDFs and run process_documents.py.")
         return
-
-    if not args.keyword:
-        from semantic import SemanticSearch, select
-        if not (FOLDER / ".models/model.onnx").exists() or not (FOLDER / ".models/tokenizer.json").exists():
-            print("Run python semantic.py to download the encoder, or use --keyword.")
-            return
-        search = SemanticSearch(chunks)
-        print("Semantic search | Passage vectors:", search.vectors.shape)
+    if args.memory:
+        from semantic import SemanticSearch
+        chat(search=SemanticSearch(chunks))
     else:
-        print("Keyword search")
-    print(f"KREVENTIQ | Loaded {len(chunks)} passages. Type exit to quit.")
+        chat(chunks=chunks)
+
+
+def chat(search=None, chunks=None):
+    if search is not None:
+        from semantic import select
+    print("KREVENTIQ | Type exit to quit.")
     model = None
     while True:
         question = input("\nYou: ").strip()
@@ -85,7 +106,7 @@ def main():
             break
         if not question:
             continue
-        if args.keyword:
+        if search is None:
             print("Keywords:", sorted(keywords(question)))
             matches = retrieve(question, chunks)
         else:
@@ -103,7 +124,7 @@ def main():
             continue
 
         chunk = matches[0]
-        if args.keyword:
+        if search is None:
             print("Matched:", sorted(keywords(question) & keywords(chunk["text"])))
         prompt = augment(question, chunk)
         print("\nPrompt sent to the local model:\n", prompt, sep="")

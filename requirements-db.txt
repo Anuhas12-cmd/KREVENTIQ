@@ -1,0 +1,4 @@
+pgserver==0.1.4
+pgvector==0.5.1
+psycopg[binary]==3.3.11
+filelock==3.29.0
