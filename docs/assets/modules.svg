@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 246" width="1200" height="246">
+<title>Three planned modules for KREVENTIQ</title>
+<rect width="1200" height="246" rx="20" fill="#0c172b"/>
+<path d="M400 32V214M800 32V214" stroke="#28435a" stroke-width="2"/>
+<g stroke-width="5" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<g stroke="#83ebd6">
+<path d="M155 109V39H210L231 60V114H155Z M210 39V60H231 M172 64H191 M172 81H201 M172 97H192"/>
+<circle cx="228" cy="99" r="26" fill="#154147"/><path d="M216 98L225 107L241 91"/>
+</g>
+<g stroke="#ffda8d">
+<circle cx="600" cy="79" r="43" stroke-dasharray="1 10.26"/>
+<path d="M600 51V79L620 90M540 79H564M636 79H660"/>
+<circle cx="600" cy="79" r="4" fill="#ffda8d"/>
+</g>
+<g stroke="#bbacff">
+<path d="M952 74L1003 45L1048 79L990 115Z M952 74L1048 79 M1003 45L990 115"/>
+<g fill="#302e58"><circle cx="952" cy="74" r="11"/><circle cx="1003" cy="45" r="10"/><circle cx="1048" cy="79" r="13"/><circle cx="990" cy="115" r="9"/></g>
+</g></g>
+<g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
+<g font-weight="bold" font-size="32" fill="#fff9e9"><text x="200" y="171">Verity</text><text x="600" y="171">Chronos</text><text x="1000" y="171">Neuron</text></g>
+<g font-size="22" fill="#c2d4e4"><text x="200" y="208">Compare claims</text><text x="600" y="208">Trace changes</text><text x="1000" y="208">Explore relationships</text></g>
+</g></svg>

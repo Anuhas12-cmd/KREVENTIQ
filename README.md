@@ -1,49 +1,50 @@
-# KREVENTIQ
+<p align="center">
+  <img src="docs/assets/hero.svg" width="100%" alt="KREVENTIQ — Follow an answer back to its source." />
+</p>
 
-**A local Python project exploring how AI assistants can retrieve evidence, track changes and explain relationships across documents.**
+<h1 align="center">KREVENTIQ</h1>
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Three planned RAG systems](#three-planned-rag-systems) · [Learning guide](docs/first-steps.md)
+<p align="center">
+  <strong>Learn retrieval-augmented generation by following the evidence.</strong><br>
+  Inspect a local AI answer, split real PDFs into passages, and see what gets lost between them.
+</p>
 
-The fictional Moonleaf Library lets members borrow **five physical books** or **three e-books**. Both policies describe a borrowing limit. A useful assistant needs to find the right passage, understand which format it covers and show the reader where the rule came from.
+<p align="center">
+  <a href="#demo">Demo</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#chunking-experiment">Experiment</a> ·
+  <a href="#three-planned-rag-systems">Three RAG systems</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#faq">FAQ</a>
+</p>
 
-KREVENTIQ uses this small example to explore retrieval-augmented generation (RAG). A retriever selects evidence, a prompt combines that evidence with a question, and a language model writes an answer. You can inspect each step in the terminal.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12-326e9b?logo=python&amp;logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/PDF-PyMuPDF-147764" alt="PDF extraction with PyMuPDF">
+  <img src="https://img.shields.io/badge/Qwen2.5-0.5B-6954ac" alt="Qwen2.5 0.5B">
+  <img src="https://img.shields.io/badge/API_key-none_required-155d68" alt="No API key required">
+</p>
 
-> **Current milestone — Phase 2, Lesson 5.** The local chatbot answers from [notes.txt](notes.txt). A separate PDF pipeline builds a collection of passages in `chunks.json`. Connecting those passages to the chatbot is the next milestone.
+## Demo
 
-## Three planned RAG systems
+**How many books can I borrow?** The [Moonleaf handbook](documents/moonleaf.pdf) says five. The [digital guide](documents/digital_guide.pdf) says three. Both answers make sense once you know which one covers e-books.
 
-The design combines three complementary approaches to retrieval. These modules share a planned evidence collection and are still on the roadmap.
+Try the same question two ways in the local chatbot. Here’s an excerpt from a run with the included [notes](notes.txt).
 
-| Module | Retrieval approach | Example question | Evidence needed |
-| --- | --- | --- | --- |
-| **Verity** | Retrieve and compare claims for verification | Do the limits of five and three conflict? | The wording of each policy and which type of book it covers |
-| **Chronos** | Filter evidence by time and document version | Which rule applied when I borrowed the book? | Effective dates, revisions and superseded policies |
-| **Neuron** | Follow relationships in a knowledge graph | How does membership connect to digital lending? | Linked entities, relationships and the passages supporting them |
+```text
+You: What is the borrowing limit?
+1. Retrieved: Each member may borrow up to 5 books at a time.
+3. KREVENTIQ: The borrowing limit is 5 books at a time.
 
-The included documents illustrate why scope matters. They do not establish a historical sequence. Chronos will need dated source material to answer historical questions reliably.
-
-## Architecture
-
-```mermaid
-flowchart TD
-    subgraph Ingestion
-        A[PDF folder] --> B[Extract pages]
-        B --> C[Clean text]
-        C --> D[Split into overlapping passages]
-        D --> E[chunks.json]
-    end
-    subgraph Chat
-        F[Question] --> G[Match a topic phrase]
-        H[notes.txt] --> G
-        G -->|Match| I[Build prompt with evidence]
-        G -->|No match| J[Skip generation]
-        I --> K[Local Qwen model]
-        K --> L[Answer]
-    end
-    E -. Planned PDF retrieval .-> I
+You: How many books can I take home?
+No matching topic. Try a phrase from notes.txt. Model skipped.
 ```
 
-The ingestion pipeline reads each PDF separately. Chunks contain the filename, page number, position on the page and text. The current window is 40 words with 8 words of overlap. Windows stop at page boundaries, so each passage points to one page. A sentence that spans two pages can lose context.
+The first question contains the topic phrase `borrowing limit`. The second has the same intent but misses the phrase. The terminal also prints the full prompt between steps 1 and 3, so you can tell whether an error happened during search or generation.
+
+> [!NOTE]
+> **Phase 2 · Lesson 5** — The chatbot reads `notes.txt`. The PDF processor separately builds `chunks.json`. The next milestone is to answer from those passages and cite the page that supports each answer.
 
 ## Quick start
 
@@ -72,7 +73,9 @@ The two sample PDFs produce **four pages and five chunks**. Open `chunks.json` a
 
 Add a text-based PDF directly to [documents/](documents/) and rerun the command. Each run replaces `chunks.json`. The script reports unreadable files and pages without extractable text. Scanned pages may require OCR. The cleaner recognizes the sample handbook's headers and footers, so inspect the output for other layouts.
 
-### 2. Run the local chatbot
+<details>
+<summary><b>2. Add the local chatbot · optional 491 MB download</b></summary>
+
 
 Install the CPU runtime and download the [Qwen2.5 0.5B Instruct GGUF model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) (about 491 MB). The checksum verifies the specific model file used in this project.
 
@@ -83,11 +86,75 @@ if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00
 .\.venv\Scripts\python.exe kreventiq.py
 ```
 
-Ask **What is the borrowing limit?** Compare the retrieved note with the prompt and answer. Then ask **How many books can I take home?** This phrasing misses the topic label, so the program skips the model. Type `exit` to quit.
+Run the two questions from the [demo](#demo). Type `exit` to quit. If the model reports a smaller context window, the demo intentionally uses 1,024 tokens.
 
-The chatbot takes the first case-insensitive phrase match. It has no conversation memory. Even when retrieval succeeds, the small model may miss details. Check its output against the displayed evidence.
+</details>
 
-## Explore the code
+## Chunking experiment
+
+Can a search find **“5 books”** if the number and the noun land in different passages? Run this experiment after the PDF setup.
+
+```powershell
+.\.venv\Scripts\python.exe overlap_demo.py
+```
+
+The script splits the same 18 words from page 2 of the handbook four ways. Brackets mark words carried over from the previous passage.
+
+```diff
+- Each member may borrow up to 5
+- books at a time. Books are due
++ Each member may borrow up to 5
++ [to 5] books at a time. Books
+```
+
+| Words per chunk | Overlap | Chunks | Words including repeats | “5 books” together | “borrow up to 5 books” together |
+| ---: | ---: | ---: | ---: | :---: | :---: |
+| 7 | 0 | 3 | 18 | No | No |
+| 7 | 2 | 4 | 24 | Yes | No |
+| 7 | 4 | 5 | 34 | Yes | Yes |
+| 11 | 0 | 2 | 18 | Yes | Yes |
+
+**What changed?** Four overlapping words kept both phrases intact but nearly doubled the word count. Here, an 11-word window landed exactly on the sentence boundary and kept both phrases intact without repetition. This experiment measures phrase coverage. Semantic search accuracy needs a separate test.
+
+## Three planned RAG systems
+
+<img src="docs/assets/modules.svg" width="100%" alt="Verity compares claims, Chronos traces changes, and Neuron explores relationships.">
+
+Each proposed module asks a different question about the same library policies.
+
+| Module | Question | How it would find evidence |
+| --- | --- | --- |
+| **Verity** | Do the limits of five and three conflict? | Retrieve both claims and check which book format each covers before flagging a conflict. |
+| **Chronos** | Which limit applied last semester? | Filter policies by effective date and version. The sample PDFs lack that history, so the answer is currently unknown. |
+| **Neuron** | How does a member get an e-book when all copies are on loan? | Follow links from membership to digital loans, waiting lists and the 48-hour claim period. |
+
+## Architecture
+
+Solid arrows show the working paths. The dotted line marks the next integration.
+
+```mermaid
+flowchart TD
+    subgraph Ingestion
+        A[PDF folder] --> B[Extract pages]
+        B --> C[Clean text]
+        C --> D[Split into overlapping passages]
+        D --> E[chunks.json]
+    end
+    subgraph Chat
+        F[Question] --> G[Match a topic phrase]
+        H[notes.txt] --> G
+        G -->|Match| I[Build prompt with evidence]
+        G -->|No match| J[Skip generation]
+        I --> K[Local Qwen model]
+        K --> L[Answer]
+    end
+    E -. Planned PDF retrieval .-> I
+```
+
+The ingestion pipeline reads each PDF separately. Chunks contain the filename, page number, position on the page and text. The current window is 40 words with 8 words of overlap. Windows stop at page boundaries, so each passage points to one page. A sentence that spans two pages can lose context.
+
+<details>
+<summary><b>Explore the six Python scripts</b></summary>
 
 | Script | What to look for |
 | --- | --- |
@@ -100,16 +167,49 @@ The chatbot takes the first case-insensitive phrase match. It has no conversatio
 
 The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository root. The folder demo uses a separate copy alongside [digital_guide.pdf](documents/digital_guide.pdf).
 
+</details>
+
 ## Roadmap
 
-- [x] Run a local RAG chatbot with inspectable notes and prompts.
-- [x] Extract, clean, chunk and save passages from multiple PDFs.
-- [ ] Retrieve PDF passages by keyword and show page references in chat.
-- [ ] Compare semantic and hybrid search against a keyword baseline using labeled questions.
-- [ ] Add embeddings, PostgreSQL with pgvector and reranking.
-- [ ] Expose the pipeline through FastAPI and a React workspace.
-- [ ] Build and evaluate Verity, Chronos and Neuron.
+| Milestone | Status |
+| --- | --- |
+| Inspect retrieved notes, prompts and answers from a local model | Complete |
+| Extract, clean and chunk multiple PDFs with page metadata | Complete |
+| Search PDF passages by keyword and cite them in chat | **Next** |
+| Evaluate embeddings, hybrid search and reranking against the keyword baseline | Planned |
+| Store vectors in PostgreSQL with pgvector and build a FastAPI and React workspace | Planned |
+| Implement and evaluate Verity, Chronos and Neuron | Planned |
 
-## Local data
+## FAQ
 
-The scripts run locally after setup. Git ignores the virtual environment, model weights, generated JSON and additional files in `documents/`. The two sample PDFs and `notes.txt` are tracked. Keep private information out of tracked examples and review staged files before pushing.
+<details>
+<summary><b>Can I change an answer without retraining the model?</b></summary>
+
+Yes. Ask about the borrowing limit, change 5 to 7 in `notes.txt`, save, and ask again. The program rereads the file on every question. Restore 5 when finished.
+
+</details>
+
+<details>
+<summary><b>Does my data leave my machine?</b></summary>
+
+After setup, the Python scripts process files and run inference locally. Git ignores the model, virtual environment, generated JSON and extra files under `documents/`. The sample PDFs and `notes.txt` are tracked. Keep private data out of those examples.
+
+</details>
+
+<details>
+<summary><b>Why did the PDF processor skip a file or return no text?</b></summary>
+
+The processor skips unreadable and password-protected PDFs. It searches the top level of `documents/` only. Image-only pages may need optical character recognition (OCR), which is outside the current pipeline.
+
+</details>
+
+<details>
+<summary><b>Can I trust every answer?</b></summary>
+
+The chatbot uses the first matching topic and has no conversation memory. The small model can still misread a correct note. Compare the response with the retrieved passage printed above it.
+
+</details>
+
+---
+
+Built by [Anuhas Shanuka](https://github.com/Anuhas12-cmd) · [Beginner walkthrough](docs/first-steps.md) · [Back to demo](#demo)

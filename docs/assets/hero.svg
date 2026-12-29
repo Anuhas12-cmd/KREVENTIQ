@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 368" width="1200" height="368">
+<title>KREVENTIQ — an open book becomes a constellation of evidence</title>
+<defs>
+  <radialGradient id="sky" cx="76%" cy="54%" r="64%">
+    <stop stop-color="#214c55"/><stop offset=".52" stop-color="#12263e"/><stop offset="1" stop-color="#0a1224"/>
+  </radialGradient>
+  <linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fff9de"/><stop offset="1" stop-color="#84e6d7"/></linearGradient>
+  <pattern id="stars" width="91" height="73" patternUnits="userSpaceOnUse">
+    <circle cx="11" cy="29" r="1.1" fill="#b5d6ff"/><circle cx="59" cy="9" r=".7" fill="white"/>
+  </pattern>
+  <path id="star" d="M0 -19Q2 -2 17 0Q2 2 0 19Q-2 2 -17 0Q-2 -2 0 -19" fill="#ffdc92"/>
+  <g id="page">
+    <path d="M0 0 Q-77 -43 -181 -28 L-148 -110 Q-52 -120 0 -74Z" fill="#163f55" stroke="#67d6c7" stroke-width="3"/>
+    <path d="M0 -8 Q-73 -54 -169 -37 L-142 -119 Q-60 -126 0 -74Z" fill="#52b6b0"/>
+    <path d="M0 -16 Q-66 -62 -157 -48 L-133 -131 Q-52 -133 0 -74Z" fill="url(#paper)"/>
+    <path d="M0 -16 Q-50 -78 -136 -64 L-118 -141 Q-49 -138 0 -74Z" fill="#fff6db"/>
+    <path d="M-108 -119 Q-59 -114 -25 -80 M-111 -105 Q-61 -101 -28 -68 M-113 -91 Q-77 -89 -53 -73" fill="none" stroke="#579998" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <style>@media (prefers-reduced-motion:no-preference){.signal{animation:flow 12s linear infinite}@keyframes flow{to{stroke-dashoffset:-144}}}</style>
+</defs>
+<rect width="1200" height="368" rx="22" fill="url(#sky)"/>
+<rect width="1200" height="368" rx="22" fill="url(#stars)" opacity=".25"/>
+<g fill="none" stroke="#5ea5bc" opacity=".32">
+  <ellipse cx="902" cy="187" rx="265" ry="121" transform="rotate(-19 902 187)"/>
+  <circle cx="902" cy="187" r="158" stroke-dasharray="2 8"/>
+  <circle cx="902" cy="187" r="202"/>
+</g>
+<g transform="translate(902 316)"><use xlink:href="#page"/><use xlink:href="#page" transform="scale(-1 1)"/></g>
+<g fill="none" stroke="#90f3dc" stroke-width="2">
+  <path d="M761 130L830 79 902 124 982 53 1068 126 993 156 902 124 840 159 761 130M830 79L840 159M982 53L993 156" opacity=".55"/>
+  <path class="signal" d="M902 236Q893 175 830 79 M902 236V124 M902 236Q933 185 993 156" stroke-dasharray="4 8"/>
+</g>
+<g fill="#90f3dc" stroke="#133442" stroke-width="4">
+  <circle cx="761" cy="130" r="8"/><circle cx="830" cy="79" r="11"/><circle cx="840" cy="159" r="7"/>
+  <circle cx="982" cy="53" r="9"/><circle cx="1068" cy="126" r="8"/><circle cx="993" cy="156" r="12"/>
+</g>
+<use xlink:href="#star" transform="translate(902 124) scale(1.65)"/>
+<use xlink:href="#star" transform="translate(708 204) scale(.6)"/>
+<use xlink:href="#star" transform="translate(1114 218) scale(.7)"/>
+<g font-family="Arial,Helvetica,sans-serif">
+  <text x="68" y="106" fill="#86e9d4" font-size="18" letter-spacing="4" font-weight="bold">LOCAL RAG  /  PYTHON</text>
+  <text x="62" y="201" font-size="86" font-weight="bold" letter-spacing="-3" fill="#fff9e9">KREVENTIQ</text>
+  <text x="68" y="260" fill="#d1e2ed" font-size="29">Follow an answer back to its source.</text>
+</g>
+</svg>
