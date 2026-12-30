@@ -9,12 +9,13 @@ import pymupdf
 from fastapi import HTTPException
 from llama_cpp import Llama
 
+from conversation import focused_quote, resolve, subject
 from evidence import choose, comparison_preview, generate_draft, pack, stream_draft, supported_lines
 from hybrid import HybridSearch
 from intelligence import Index
 from lexical import BM25, keywords
 from process_documents import FOLDER, process_pdf
-from semantic import Encoder
+from semantic import Encoder, QUERY_PREFIX
 from vector_store import VectorSearch, sync
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -124,12 +125,34 @@ class Library:
             self.search.bm25 = lexical
             self.search.dense.count = len(rows)
 
-    def ask(self, question, on_word=None, cancelled=lambda: False):
-        matches, reason = choose(question, self.search.rank(question), keywords)
+    def ask(self, question, on_word=None, cancelled=lambda: False, *, context=None):
+        plan = resolve(question, context, self.chunks)
+        if plan.reason:
+            return dict(status="insufficient_evidence", answer=plan.reason, citations=[])
+        question = plan.question
+        if plan.passage is None:
+            ranked = self.search.rank(question)
+            if plan.label:
+                ranked = [(score, p) for score, p in ranked
+                          if subject(p["text"]) == subject(question)]
+        else:
+            # Evaluate only the chosen passage, even outside the global top three.
+            text = plan.passage["text"]
+            query, vector = self.encoder.encode([QUERY_PREFIX + question, text])
+            ranked = [(float(query @ vector), plan.passage)]
+            if subject(question) and subject(text) and subject(question) != subject(text):
+                ranked = []
+        matches, reason = choose(question, ranked, keywords)
+        info = dict(context_label=plan.label, resolved_question=question) if plan.label else {}
         if cancelled():
             return
         if reason:
-            return dict(status="insufficient_evidence", answer=reason, citations=[])
+            return dict(status="insufficient_evidence", answer=reason, citations=[], **info)
+        if plan.label and len(matches) == 1:
+            quote = focused_quote(question, matches[0])
+            if quote:
+                return dict(status="answered", answer=f"[1] {quote}",
+                            citations=[dict(id=1, **matches[0])], **info)
         if self.model is None:
             self.model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
         kept, tokens = pack(self.model, question, matches)
@@ -157,7 +180,7 @@ class Library:
                 return
         lines = supported_lines(draft.strip(), kept)
         if not lines:
-            return dict(status="insufficient_evidence", answer="I could not verify an answer.", citations=[])
+            return dict(status="insufficient_evidence", answer="I could not verify an answer.", citations=[], **info)
         return dict(status="comparison" if len(lines) > 1 else "answered",
                     answer="\n".join(f"[{i}] {line}" for i, line in enumerate(lines, 1)),
-                    citations=[dict(id=i, **c) for i, c in enumerate(kept, 1)])
+                    citations=[dict(id=i, **c) for i, c in enumerate(kept, 1)], **info)

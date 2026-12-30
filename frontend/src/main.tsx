@@ -18,6 +18,9 @@ import {
   Layers,
   LoaderCircle,
   Paperclip,
+  Link2,
+  Unlink,
+  Pin,
 } from "lucide-react";
 import {
   api,
@@ -26,6 +29,7 @@ import {
   type Thread,
   type Mode,
   type Passage,
+  type ChatContext,
 } from "@/lib/api";
 import { Evidence, ResponseView } from "./Evidence";
 import "@fontsource-variable/inter";
@@ -54,6 +58,13 @@ function useMedia(query: string) {
   return matches;
 }
 
+function previousChat(turns: Turn[]) {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const t = turns[i];
+    if (t.mode !== "chat") break;
+    if (t.answer?.citations.length) return t;
+  }
+}
 function App() {
   const mobile = useMedia("(max-width: 760px)");
   const reduced = useMedia("(prefers-reduced-motion: reduce)");
@@ -64,6 +75,7 @@ function App() {
   const [library, showLibrary] = useState(false);
   const [chunks, setChunks] = useState<Passage[]>([]);
   const [source, inspect] = useState<Passage>();
+  const [pinned, pin] = useState<Passage>();
   const [mode, setMode] = useState<Mode>("chat");
   const [asOf, setAsOf] = useState("");
   const [version, setVersion] = useState("");
@@ -87,6 +99,34 @@ function App() {
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const thread = threads.find((t) => t.id === active);
+  const lastChat =
+    thread?.turns.at(-1)?.mode === "chat"
+      ? previousChat(thread.turns)
+      : undefined;
+  const context: ChatContext | undefined =
+    mode !== "chat"
+      ? undefined
+      : pinned
+        ? { kind: "passage", passages: [pinned] }
+        : !thread?.independent && lastChat?.answer
+          ? {
+              kind: "follow_up",
+              previous_question: (
+                lastChat.answer.resolved_question ?? lastChat.question
+              ).slice(0, 1500),
+              passages: lastChat.answer.citations,
+            }
+          : undefined;
+  useEffect(() => {
+    if (pinned) input.current?.focus();
+  }, [pinned]);
+  function askAbout(passage: Passage) {
+    inspect(undefined);
+    if (library) navigate();
+    setMode("chat");
+    pin(passage);
+    fail("");
+  }
   const home = !library && !thread && !busy;
   const samples = docs?.some((d) => d.source === "moonleaf.pdf");
   const prompts =
@@ -176,6 +216,7 @@ function App() {
     }
   }
   function navigate(id = "", files = false) {
+    pin(undefined);
     const last = threads.find((t) => t.id === id)?.turns.at(-1);
     setMode(last?.mode ?? "chat");
     setAsOf(last?.filters?.as_of ?? "");
@@ -218,6 +259,7 @@ function App() {
             controller.signal,
             draft.append,
             filters,
+            context,
           );
           if (controller.signal.aborted) {
             edit(question);
@@ -232,10 +274,15 @@ function App() {
           draft.dispose();
         }
         setLatest(turn);
+        pin(undefined);
         const id = active || crypto.randomUUID();
         persist(
           [
-            { id, turns: [...(thread?.turns ?? []), turn] },
+            {
+              id,
+              turns: [...(thread?.turns ?? []), turn],
+              independent: thread?.independent,
+            },
             ...threads.filter((t) => t.id !== id),
           ].slice(0, 30),
         );
@@ -513,6 +560,57 @@ function App() {
           {!library && (
             <>
               <div className="composer" ref={composer}>
+                {mode === "chat" &&
+                  !pending &&
+                  (pinned ? (
+                    <div className="context-bar pinned">
+                      <Pin />
+                      <span className="truncate">
+                        Only {pinned.source} · p. {pinned.page} · passage{" "}
+                        {pinned.number}
+                      </span>
+                      <button
+                        aria-label="Remove passage"
+                        onClick={() => {
+                          pin(undefined);
+                          fail("");
+                        }}
+                      >
+                        <X />
+                      </button>
+                    </div>
+                  ) : (
+                    thread &&
+                    lastChat && (
+                      <button
+                        className="context-bar"
+                        role="switch"
+                        aria-checked={!thread.independent}
+                        title="Use earlier citations for follow-up questions in this chat"
+                        disabled={!!busy}
+                        onClick={() => {
+                          persist(
+                            threads.map((t) =>
+                              t === thread
+                                ? { ...t, independent: !t.independent }
+                                : t,
+                            ),
+                          );
+                          fail("");
+                        }}
+                      >
+                        {thread.independent ? <Unlink /> : <Link2 />}
+                        <span>
+                          Follow-ups {thread.independent ? "off" : "on"}
+                        </span>
+                        {!thread.independent && (
+                          <small className="truncate">
+                            {lastChat.question}
+                          </small>
+                        )}
+                      </button>
+                    )
+                  ))}
                 <textarea
                   ref={input}
                   aria-label="Question"
@@ -526,7 +624,11 @@ function App() {
                         : `Ask ${tool.name} another question…`
                       : undefined) ??
                     (mode === "chat"
-                      ? "Ask KREVENTIQ anything…"
+                      ? pinned
+                        ? "Ask about this passage…"
+                        : context
+                          ? "Ask a follow-up or a new question…"
+                          : "Ask KREVENTIQ anything…"
                       : "Search for a passage…")
                   }
                   onChange={(e) => setHasDraft(Boolean(e.target.value.trim()))}
@@ -616,7 +718,7 @@ function App() {
                   </button>
                 </div>
               </div>
-              {home && (
+              {home && !pinned && (
                 <div className="prompts">
                   {prompts.map(([Icon, label, q]) => (
                     <button
@@ -639,11 +741,20 @@ function App() {
         </div>
         {!library && (
           <small className="hint">
-            Each question stands alone. Check answers against the cited pages.
+            {mode === "chat" && context?.kind === "follow_up"
+              ? "Use [1] or [2] to refer to a specific citation. "
+              : ""}
+            Check answers against the cited pages.
           </small>
         )}
       </main>
-      {source && <Evidence passage={source} close={() => inspect(undefined)} />}
+      {source && (
+        <Evidence
+          passage={source}
+          close={() => inspect(undefined)}
+          ask={busy ? undefined : () => askAbout(source)}
+        />
+      )}
     </div>
   );
 }

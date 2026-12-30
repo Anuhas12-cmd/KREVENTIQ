@@ -12,6 +12,8 @@ export type Passage = {
   text: string;
 };
 export type Answer = {
+  context_label?: string;
+  resolved_question?: string;
   answer: string;
   status: "answered" | "comparison" | "insufficient_evidence";
   citations: (Passage & { id: number })[];
@@ -48,7 +50,29 @@ export type Turn = {
   analysis?: Analysis;
   filters?: Filters;
 };
-export type Thread = { id: string; turns: Turn[] };
+export type Thread = { id: string; turns: Turn[]; independent?: boolean };
+export type ChatContext = {
+  kind: "passage" | "follow_up";
+  passages: Passage[];
+  previous_question?: string;
+};
+
+async function references(context: ChatContext) {
+  const { kind, passages, previous_question } = context;
+  const references = await Promise.all(
+    passages.map(async ({ source, page, number, text }) => {
+      const bytes = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(text),
+      );
+      const digest = Array.from(new Uint8Array(bytes), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+      return { source, page, number, digest };
+    }),
+  );
+  return { kind, previous_question, references };
+}
 
 async function response(path: string, init?: RequestInit) {
   const res = await fetch(root + path, init).catch(() => {
@@ -124,12 +148,17 @@ export const api = {
     signal: AbortSignal,
     append: (word: string) => void,
     filters?: Filters,
+    context?: ChatContext,
   ): Promise<Turn> => {
     const init = {
       signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({
+        question,
+        context:
+          mode === "chat" && context ? await references(context) : undefined,
+      }),
     };
     if (mode !== "chat" && mode !== "search") {
       const analysis = await request<Analysis>("/analyze", {

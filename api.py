@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from api_library import Library, MAX_BYTES
+from conversation import ChatContext
 from local_postgres import ROOT, database
 from process_documents import DOCUMENTS, OUTPUT
 
@@ -24,6 +25,10 @@ from process_documents import DOCUMENTS, OUTPUT
 class Question(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=1, max_length=1500, examples=["How many e-books can I borrow?"])
+
+
+class ChatQuestion(Question):
+    context: ChatContext | None = None
 
 
 class Passage(BaseModel):
@@ -68,6 +73,8 @@ class Answer(BaseModel):
     status: Literal["answered", "comparison", "insufficient_evidence"]
     answer: str
     citations: list[Citation]
+    context_label: str | None = None
+    resolved_question: str | None = None
 
 
 class Document(BaseModel):
@@ -102,7 +109,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         except Timeout as exc:
             raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
 
-    app = FastAPI(title="KREVENTIQ", version="0.9.0", lifespan=lifespan,
+    app = FastAPI(title="KREVENTIQ", version="0.10.0", lifespan=lifespan,
                   description="Local PDF search and cited chat. Start with the sample question below.")
     origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
                for port in (5173, 8000)]
@@ -189,15 +196,15 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
             return Analysis.model_validate(library.intelligence.analyze(
                 body.mode, body.question, ranked, body.as_of, body.version))
 
-    @app.post("/api/chat", tags=["Retrieval"])
-    def chat(body: Question) -> Answer:
-        """Ask a standalone question and get numbered citations when supported."""
+    @app.post("/api/chat", tags=["Retrieval"], response_model_exclude_none=True)
+    def chat(body: ChatQuestion) -> Answer:
+        """Ask a standalone question or send bounded references for a follow-up."""
         with lock:
-            return app.state.library.ask(body.question)
+            return app.state.library.ask(body.question, context=body.context)
 
     @app.post("/api/chat/stream", tags=["Retrieval"], response_class=StreamingResponse,
               responses={200: {"content": {"application/x-ndjson": {}}}})
-    async def stream_chat(body: Question):
+    async def stream_chat(body: ChatQuestion):
         """Stream provisional word events, then one final answer or error as NDJSON."""
         loop = asyncio.get_running_loop()
         queue = asyncio.Queue()
@@ -216,9 +223,9 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
                         return
                     result = app.state.library.ask(
                         body.question, lambda word: emit({"type": "word", "text": word}),
-                        stopped.is_set)
+                        stopped.is_set, context=body.context)
                 if result is not None:
-                    emit({"type": "final", "answer": Answer.model_validate(result).model_dump()})
+                    emit({"type": "final", "answer": Answer.model_validate(result).model_dump(exclude_none=True)})
             except HTTPException as exc:
                 emit({"type": "error", "detail": exc.detail})
             except Exception:

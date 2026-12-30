@@ -86,6 +86,29 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["answer"]["status"], "insufficient_evidence")
 
+    def test_conversation(self):
+        import hashlib
+        first = self.client.post("/api/chat", json={"question": "How many books can I borrow?"}).json()
+        row = first["citations"][0]
+        ref = {k: row[k] for k in ("source", "page", "number")}
+        ref["digest"] = hashlib.sha256(row["text"].encode()).hexdigest()
+        ctx = dict(kind="follow_up", references=[ref], previous_question="How many books can I borrow?")
+        body = dict(question="When are they due?", context=ctx)
+        reply = self.client.post("/api/chat", json=body).json()
+        self.assertIn("14 days", reply["answer"])
+        self.assertEqual(reply["citations"][0], row)
+        body["question"] = "What about e-books?"
+        events = self.client.post("/api/chat/stream", json=body)
+        reply = json.loads(list(events.iter_lines())[-1])["answer"]
+        self.assertIn("3 e-books", reply["answer"])
+        self.assertEqual(reply["citations"][0]["source"], "digital_guide.pdf")
+        ctx["kind"] = "passage"
+        body["question"] = "How many e-books can I borrow?"
+        self.assertEqual(self.client.post("/api/chat", json=body).json()["citations"], [])
+        ref["digest"] = "0"*64
+        self.assertEqual(self.client.post("/api/chat", json=body).status_code, 409)
+        self.assertIn('"type": "error"', self.client.post("/api/chat/stream", json=body).text)
+
     def test_streamed_comparison(self):
         events = self.stream("Compare borrowing policies for physical books and e-books.")
         final = events[-1]["answer"]

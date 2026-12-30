@@ -843,3 +843,51 @@ dialog section {
     animation: rise-in 0.3s backwards;
   }
 }
+.context-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 9px;
+  margin: 0 4px 8px;
+  border-radius: 9px;
+  color: var(--secondary);
+  font-size: 12px;
+  background: var(--muted);
+}
+.context-bar > span {
+  flex: none;
+}
+.context-bar[aria-checked="true"],
+.context-bar.pinned,
+.ask-passage {
+  color: var(--primary);
+  background: #62dfcf0e;
+}
+.context-bar.pinned > span {
+  flex: 1;
+}
+.context-bar svg {
+  width: 15px;
+  height: 15px;
+}
+.context-bar button {
+  padding: 2px;
+}
+.context-bar small {
+  padding-left: 9px;
+  border-left: 1px solid var(--border);
+}
+.context-detail {
+  font-size: 13px;
+  margin-bottom: 10px;
+  color: var(--secondary);
+}
+.context-detail summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+.context-detail small {
+  margin-top: 8px;
+}

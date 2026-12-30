@@ -7,15 +7,17 @@ import {
   useEffect,
   useState,
 } from "react";
-import { ExternalLink, FileText, X } from "lucide-react";
+import { ExternalLink, FileText, X, MessageSquare } from "lucide-react";
 import { api, type Passage, type Turn } from "@/lib/api";
 
 export function Evidence({
   passage,
   close,
+  ask,
 }: {
   passage: Passage;
   close: () => void;
+  ask?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [preview, setPreview] = useState(false);
@@ -67,6 +69,12 @@ export function Evidence({
         <blockquote className="overflow-auto">{passage.text}</blockquote>
         {available ? (
           <div className="flex gap-4 flex-wrap">
+            {ask && (
+              <button className="pill ask-passage" onClick={ask}>
+                <MessageSquare />
+                Ask about this passage
+              </button>
+            )}
             <button className="pill" onClick={() => setPreview(!preview)}>
               {preview ? "Hide PDF" : "Preview PDF"}
             </button>
@@ -128,6 +136,13 @@ export function ResponseView({
             )}
           </h3>
           {analysis && <Findings data={analysis} inspect={inspect} />}
+          {answer?.context_label && (
+            <details className="context-detail">
+              <summary>Used context · {answer.context_label}</summary>
+              <small>Question used for retrieval</small>
+              {answer.resolved_question}
+            </details>
+          )}
           {answer && (
             <>
               {answer.status === "insufficient_evidence" && (
