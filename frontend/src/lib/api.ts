@@ -57,6 +57,27 @@ export type Thread = {
   independent?: boolean;
   sources?: string[];
 };
+export type Metrics = {
+  requests: number;
+  evidence_rate: number;
+  citation_rate: number;
+  avg_latency_ms: number;
+  p95_latency_ms: number;
+  modes: Record<string, number>;
+  recent: { mode: string; status: string; latency_ms: number }[];
+};
+export type Evaluation = {
+  passed: number;
+  total: number;
+  accuracy: number;
+  results: {
+    id: string;
+    question: string;
+    status: string;
+    detail: string;
+    latency_ms: number;
+  }[];
+};
 export type ChatContext = {
   kind: "passage" | "follow_up";
   passages: Passage[];
@@ -138,6 +159,8 @@ async function streamAnswer(
 }
 const path = (source: string) => "/documents/" + encodeURIComponent(source);
 export const api = {
+  metrics: () => request<Metrics>("/metrics"),
+  evaluate: () => request<Evaluation>("/evaluate", { method: "POST" }),
   list: () => request<Doc[]>("/documents"),
   chunks: (name: string) => request<Passage[]>(path(name) + "/chunks"),
   pdf: (p: Pick<Passage, "source" | "page">) =>

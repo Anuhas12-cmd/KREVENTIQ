@@ -21,6 +21,7 @@ import {
   Link2,
   Unlink,
   Pin,
+  Activity,
 } from "lucide-react";
 import {
   api,
@@ -39,6 +40,7 @@ import { createDraft, type Draft } from "./lib/draft";
 import Aurora from "./Aurora";
 import { SourcePicker } from "./SourcePicker";
 import { ToolPicker, toolFor } from "./Intelligence";
+import { Insights } from "./Insights";
 const Message = memo(ResponseView);
 const storageKey = "kreventiq.history.v1";
 function history() {
@@ -74,6 +76,7 @@ function App() {
   const [threads, save] = useState(history);
   const [active, select] = useState("");
   const [library, showLibrary] = useState(false);
+  const [insights, showInsights] = useState(false);
   const [chunks, setChunks] = useState<Passage[]>([]);
   const [source, inspect] = useState<Passage>();
   const [pinned, pin] = useState<Passage>();
@@ -242,6 +245,7 @@ function App() {
     }
   }
   function navigate(id = "", files = false) {
+    showInsights(false);
     setSources(threads.find((t) => t.id === id)?.sources);
     pin(undefined);
     const last = threads.find((t) => t.id === id)?.turns.at(-1);
@@ -396,6 +400,17 @@ function App() {
           </button>
           <button
             disabled={!!busy}
+            className={"nav " + (insights ? "selected" : "")}
+            onClick={() => {
+              navigate();
+              showInsights(true);
+            }}
+          >
+            <Activity />
+            Insights
+          </button>
+          <button
+            disabled={!!busy}
             className={"nav " + (library ? "selected" : "")}
             onClick={() => {
               navigate("", true);
@@ -482,7 +497,9 @@ function App() {
             if (f) add(f);
           }}
         />
-        {library ? (
+        {insights ? (
+          <Insights close={() => showInsights(false)} />
+        ) : library ? (
           <section className="library wrap overflow-auto">
             <div className="flex justify-between gap-2 flex-wrap items-center">
               <h1>Documents</h1>

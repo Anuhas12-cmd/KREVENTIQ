@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import date
 import json
 import logging
+import time
 from pathlib import Path
 from threading import Event, Lock
 from typing import Annotated, Literal
@@ -20,6 +21,7 @@ from api_library import Library, MAX_BYTES
 from conversation import ChatContext
 from local_postgres import ROOT, database
 from process_documents import DOCUMENTS, OUTPUT
+from telemetry import Telemetry
 
 
 class Question(BaseModel):
@@ -102,6 +104,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         try:
             with database(root) as db:
                 app.state.library = Library(db, folder, snapshot)
+                app.state.telemetry = Telemetry(root / "telemetry.jsonl")
                 try:
                     yield
                 finally:
@@ -185,7 +188,20 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
     def search(body: Question) -> list[Match]:
         """Rank passages without generating a response. Scores are not probabilities."""
         with lock:
-            return [dict(score=s, **c) for s, c in app.state.library.rank(body.question, body.sources)]
+            started = time.perf_counter()
+            rows = [dict(score=s, **c) for s, c in app.state.library.rank(body.question, body.sources)]
+            app.state.telemetry.record(mode="search", question=body.question, status="completed",
+                                       citations=len(rows), latency_ms=round((time.perf_counter()-started)*1000))
+            return rows
+
+    @app.get("/api/metrics", tags=["Observability"])
+    def metrics():
+        return app.state.telemetry.summary()
+
+    @app.post("/api/evaluate", tags=["Observability"])
+    def evaluate():
+        with lock:
+            return app.state.telemetry.benchmark(app.state.library)
 
     @app.post("/api/analyze", tags=["Intelligence"], response_model_exclude_none=True)
     def analyze(body: AnalysisRequest) -> Analysis:
@@ -194,16 +210,25 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
             raise HTTPException(422, "Date and version filters belong to Chronos.")
         with lock:
             library = app.state.library
+            started = time.perf_counter()
             ranked = library.rank(body.question, body.sources)
             _, _, index = library.scope(body.sources)
-            return Analysis.model_validate(index.analyze(
+            result = Analysis.model_validate(index.analyze(
                 body.mode, body.question, ranked, body.as_of, body.version))
+            app.state.telemetry.record(mode=body.mode, question=body.question, status=result.status,
+                                       citations=len(result.items), latency_ms=round((time.perf_counter()-started)*1000))
+            return result
 
     @app.post("/api/chat", tags=["Retrieval"], response_model_exclude_none=True)
     def chat(body: ChatQuestion) -> Answer:
         """Ask a standalone question or send bounded references for a follow-up."""
+        started = time.perf_counter()
         with lock:
-            return app.state.library.ask(body.question, context=body.context, sources=body.sources)
+            result = app.state.library.ask(body.question, context=body.context, sources=body.sources)
+        app.state.telemetry.record(mode="chat", question=body.question, status=result["status"],
+                                   citations=len(result.get("citations", [])),
+                                   latency_ms=round((time.perf_counter()-started)*1000))
+        return result
 
     @app.post("/api/chat/stream", tags=["Retrieval"], response_class=StreamingResponse,
               responses={200: {"content": {"application/x-ndjson": {}}}})
@@ -221,6 +246,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
             # Keep the model on one worker. The answer token budget bounds the
             # queue, so a slow client never holds the library lock during I/O.
             try:
+                started = time.perf_counter()
                 with lock:
                     if stopped.is_set():
                         return
@@ -228,6 +254,9 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
                         body.question, lambda word: emit({"type": "word", "text": word}),
                         stopped.is_set, context=body.context, sources=body.sources)
                 if result is not None:
+                    app.state.telemetry.record(mode="chat_stream", question=body.question, status=result["status"],
+                                               citations=len(result.get("citations", [])),
+                                               latency_ms=round((time.perf_counter()-started)*1000))
                     emit({"type": "final", "answer": Answer.model_validate(result).model_dump(exclude_none=True)})
             except HTTPException as exc:
                 emit({"type": "error", "detail": exc.detail})
