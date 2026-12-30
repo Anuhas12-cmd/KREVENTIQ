@@ -69,6 +69,43 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(path + "/pdf").status_code, 404)
         self.assertEqual(len(json.loads(self.snapshot.read_text())), 5)
 
+    def stream(self, question):
+        response = self.client.post("/api/chat/stream", json={"question": question})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("application/x-ndjson", response.headers["content-type"])
+        return [json.loads(line) for line in response.iter_lines()]
+
+    def test_live_words_and_citations(self):
+        events = self.stream("What are the library hours?")
+        self.assertGreater(len(events), 2)
+        self.assertEqual(events[-1]["type"], "final")
+        answer = events[-1]["answer"]
+        self.assertEqual(answer["answer"], "[1] " + "".join(e["text"] for e in events[:-1]))
+        self.assertEqual(answer["citations"][0]["source"], "moonleaf.pdf")
+        events = self.stream("What are the parking fees?")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["answer"]["status"], "insufficient_evidence")
+
+    def test_streamed_comparison(self):
+        events = self.stream("Compare borrowing policies for physical books and e-books.")
+        final = events[-1]["answer"]
+        self.assertEqual(final["status"], "comparison")
+        self.assertEqual(len(final["citations"]), 2)
+        self.assertIn("5 books", final["answer"])
+        self.assertIn("3 e-books", final["answer"])
+        preview = "".join(event["text"] for event in events[:-1])
+        self.assertTrue(preview)
+        for excerpt, citation in zip(preview.splitlines(), final["citations"]):
+            self.assertTrue(citation["text"].startswith(excerpt))
+        self.assertNotIn("3\nBorrowing", preview)
+
+    def test_invalid_draft_never_committed(self):
+        with patch("api_library.stream_draft", return_value=iter(["Open", " at", " 999", " AM"])):
+            events = self.stream("What are the library hours?")
+        self.assertNotIn("999", str(events))
+        self.assertEqual(events[-1]["answer"]["status"], "insufficient_evidence")
+        self.assertEqual(events[-1]["answer"]["citations"], [])
+
     def test_validation(self):
         self.assertEqual(self.upload("bad.pdf", b"invalid").status_code, 422)
         self.assertEqual(self.upload("../escape.pdf", self.pdf).status_code, 400)

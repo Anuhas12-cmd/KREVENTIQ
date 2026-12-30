@@ -1,0 +1,584 @@
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowUp,
+  Square,
+  BookOpen,
+  Clock3,
+  FileText,
+  Library,
+  MessageSquare,
+  PanelLeft,
+  Plus,
+  Search,
+  SquarePen,
+  Trash2,
+  Upload,
+  X,
+  Layers,
+  LoaderCircle,
+  Paperclip,
+} from "lucide-react";
+import {
+  api,
+  type Turn,
+  type Doc,
+  type Thread,
+  type Mode,
+  type Passage,
+} from "@/lib/api";
+import { Evidence, ResponseView } from "./Evidence";
+import "@fontsource-variable/inter";
+import "./index.css";
+
+import { createDraft, type Draft } from "./lib/draft";
+import Aurora from "./Aurora";
+const Message = memo(ResponseView);
+const storageKey = "kreventiq.history.v1";
+function history() {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey) ?? "[]") as Thread[];
+  } catch {
+    return [];
+  }
+}
+function useMedia(query: string) {
+  const [matches, set] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const media = matchMedia(query);
+    const change = () => set(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, [query]);
+  return matches;
+}
+
+function App() {
+  const mobile = useMedia("(max-width: 760px)");
+  const reduced = useMedia("(prefers-reduced-motion: reduce)");
+  const [sidebar, expand] = useState(!mobile);
+  const [docs, setDocs] = useState<Doc[] | null>(null);
+  const [threads, save] = useState(history);
+  const [active, select] = useState("");
+  const [library, showLibrary] = useState(false);
+  const [chunks, setChunks] = useState<Passage[]>([]);
+  const [source, inspect] = useState<Passage>();
+  const [mode, setMode] = useState<Mode>("chat");
+  const [hasDraft, setHasDraft] = useState(false);
+  const [pending, setPending] = useState<
+    Turn & { draft: Draft; controller: AbortController }
+  >();
+  const streamed = useRef<Turn | undefined>(undefined);
+  const [latest, setLatest] = useState<Turn>();
+  const composer = useRef<HTMLDivElement>(null);
+  const origin = useRef<number | undefined>(undefined);
+  function edit(text: string) {
+    if (input.current) input.current.value = text;
+    setHasDraft(Boolean(text.trim()));
+  }
+  const [busy, setBusy] = useState("");
+  const [error, fail] = useState("");
+  const [notice, notify] = useState("");
+  const upload = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const thread = threads.find((t) => t.id === active);
+  const home = !library && !thread && !busy;
+  const samples = docs?.some((d) => d.source === "moonleaf.pdf");
+  const prompts = samples
+    ? ([
+        [Clock3, "Library hours", "What are the library hours?"],
+        [BookOpen, "Borrowing limits", "How many books can I borrow?"],
+        [Layers, "Study rooms", "How long can I reserve study rooms?"],
+      ] as const)
+    : [];
+
+  async function run(label: string, action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(label);
+    fail("");
+    notify("");
+    try {
+      await action();
+    } catch (e) {
+      fail(
+        e instanceof Error ? e.message : "Something went wrong. Please retry.",
+      );
+    } finally {
+      setPending(undefined);
+      setBusy("");
+    }
+  }
+  async function refresh() {
+    setDocs(await api.list());
+  }
+  useEffect(() => {
+    refresh().catch((e) => fail(e.message));
+  }, []);
+  useEffect(() => {
+    expand(!mobile);
+  }, [mobile]);
+  // Measure once per send. The browser handles the slide without a JS frame loop.
+  useLayoutEffect(() => {
+    const box = composer.current;
+    const from = origin.current;
+    origin.current = undefined;
+    if (box && from !== undefined && !reduced) {
+      const dy = from - box.getBoundingClientRect().top;
+      box.animate(
+        [
+          { transform: "translateY(" + dy + "px)" },
+          { transform: "translateY(0)" },
+        ],
+        { duration: 360, easing: "cubic-bezier(.2,.8,.2,1)" },
+      );
+    }
+  }, [pending, reduced]);
+  useLayoutEffect(() => {
+    const list = scroll.current;
+    if (!list || library) return;
+    const current = list.querySelector<HTMLElement>("article:last-child");
+    // Keep the beginning of a long reply readable instead of jumping to its end.
+    if (latest && streamed.current === latest) {
+      if (list.scrollHeight - list.clientHeight - list.scrollTop < 130)
+        list.scrollTo({
+          top: list.scrollHeight,
+          behavior: reduced ? "instant" : "smooth",
+        });
+      return;
+    }
+    if (current && (pending || latest)) {
+      const top =
+        current.getBoundingClientRect().top -
+        list.getBoundingClientRect().top +
+        list.scrollTop;
+      list.scrollTo({
+        top: Math.max(0, top - 16),
+        behavior: reduced ? "instant" : "smooth",
+      });
+    } else list.scrollTop = list.scrollHeight;
+  }, [thread, pending, library, latest]);
+  function persist(next: Thread[]) {
+    save(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      fail(
+        "Browser storage unavailable. Changes to history may be lost on reload.",
+      );
+    }
+  }
+  function navigate(id = "", files = false) {
+    setLatest(undefined);
+    select(id);
+    showLibrary(files);
+    setChunks([]);
+    edit("");
+    fail("");
+    notify("");
+    if (mobile) expand(false);
+    if (!files) input.current?.focus();
+  }
+  function send() {
+    const question = input.current?.value.trim();
+    if (!question || busy) return;
+    if (home) origin.current = composer.current?.getBoundingClientRect().top;
+    setLatest(undefined);
+    const controller = new AbortController();
+    const draft = createDraft();
+    setPending({ question, mode, controller, draft });
+    edit("");
+    void run(
+      mode === "chat" ? "Checking your documents…" : "Finding passages…",
+      async () => {
+        let turn: Turn;
+        try {
+          turn = await api.ask(question, mode, controller.signal, draft.append);
+          if (controller.signal.aborted) {
+            edit(question);
+            return;
+          }
+          if (draft.snapshot().length) streamed.current = turn;
+        } catch (error) {
+          edit(question);
+          if (controller.signal.aborted) return;
+          throw error;
+        } finally {
+          draft.dispose();
+        }
+        setLatest(turn);
+        const id = active || crypto.randomUUID();
+        persist(
+          [
+            { id, turns: [...(thread?.turns ?? []), turn] },
+            ...threads.filter((t) => t.id !== id),
+          ].slice(0, 30),
+        );
+        select(id);
+      },
+    );
+  }
+  function add(file: File) {
+    if (
+      file.size > 10 * 1024 * 1024 ||
+      !file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      fail("Choose a text PDF up to 10 MiB.");
+      return;
+    }
+    void run("Indexing PDF…", async () => {
+      const doc = await api.upload(file);
+      await refresh();
+      notify(doc.source + " is ready to search.");
+    });
+  }
+  function remove(doc: Doc) {
+    if (
+      !confirm(
+        "Delete " +
+          doc.source +
+          " and remove it from search? Saved conversations retain their excerpts.",
+      )
+    )
+      return;
+    void run("Removing PDF…", async () => {
+      await api.remove(doc.source);
+      setChunks([]);
+      await refresh();
+    });
+  }
+
+  return (
+    <div
+      className="app dark"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && mobile) expand(false);
+      }}
+    >
+      {sidebar && mobile && (
+        <button
+          className="scrim"
+          aria-label="Dismiss navigation"
+          onClick={() => expand(false)}
+        />
+      )}
+      {sidebar && (
+        <aside>
+          <div className="flex items-center justify-between mb-7">
+            <strong className="flex items-center gap-2 tracking-widest">
+              <img width="27" src="/mark.svg" alt="" />
+              KREVENTIQ
+            </strong>
+            <button title="Collapse sidebar" onClick={() => expand(false)}>
+              <PanelLeft />
+            </button>
+          </div>
+          <button
+            disabled={!!busy}
+            className="nav new"
+            onClick={() => {
+              navigate();
+              setMode("chat");
+            }}
+          >
+            <SquarePen />
+            New chat
+          </button>
+          <button
+            disabled={!!busy}
+            className={"nav " + (library ? "selected" : "")}
+            onClick={() => {
+              navigate("", true);
+              void run("Loading documents…", refresh);
+            }}
+          >
+            <Library />
+            Documents <span className="ml-auto">{docs?.length ?? "–"}</span>
+          </button>
+          <h4>Recent chats</h4>
+          <div className="grow overflow-auto">
+            {!threads.length && (
+              <small className="px-3">No conversations yet</small>
+            )}
+            {threads.map((t) => (
+              <div
+                key={t.id}
+                className={
+                  "flex items-center rounded-xl " +
+                  (active === t.id ? "selected" : "")
+                }
+              >
+                <button
+                  className="nav min-w-0"
+                  disabled={!!busy}
+                  onClick={() => navigate(t.id)}
+                >
+                  <MessageSquare />
+                  <span className="truncate">{t.turns[0].question}</span>
+                </button>
+                <button
+                  disabled={!!busy}
+                  title="Delete conversation"
+                  onClick={() => {
+                    if (
+                      confirm("Delete this conversation from this browser?")
+                    ) {
+                      if (t.id === active) navigate();
+                      persist(threads.filter((x) => x !== t));
+                    }
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            ))}
+          </div>
+          <footer>
+            <span className={docs ? "dot" : "dot offline"} />
+            {docs ? "Local workspace" : "API unavailable"}
+          </footer>
+        </aside>
+      )}
+      <main inert={mobile && sidebar}>
+        {!library && !thread && <Aurora active={home} reduced={reduced} />}
+        <header className="top">
+          {!sidebar && (
+            <button title="Open sidebar" onClick={() => expand(true)}>
+              <PanelLeft />
+            </button>
+          )}
+          <span>
+            {library
+              ? "Document library"
+              : thread?.turns[0].question || "New chat"}
+          </span>
+        </header>
+        <input
+          hidden
+          ref={upload}
+          type="file"
+          accept=".pdf,application/pdf"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) add(f);
+          }}
+        />
+        {library ? (
+          <section className="library wrap overflow-auto">
+            <div className="flex justify-between gap-2 flex-wrap items-center">
+              <h1>Documents</h1>
+              <button
+                className="pill"
+                disabled={!!busy}
+                onClick={() => upload.current?.click()}
+              >
+                <Upload />
+                Upload PDF
+              </button>
+            </div>
+            <p className="my-4">
+              All indexed PDFs are available in every chat. Up to 10 MiB per
+              text PDF.
+            </p>
+            {docs?.map((d) => (
+              <div key={d.source} className="doc">
+                <button
+                  disabled={!!busy}
+                  onClick={() =>
+                    void run("Loading passages…", async () =>
+                      setChunks(
+                        chunks[0]?.source === d.source
+                          ? []
+                          : await api.chunks(d.source),
+                      ),
+                    )
+                  }
+                >
+                  <FileText />
+                  <span>
+                    {d.source}
+                    <small>
+                      {d.indexed_pages} indexed page(s) · {d.chunks} passages
+                    </small>
+                  </span>
+                </button>
+                {d.removable && (
+                  <button
+                    title="Remove PDF"
+                    disabled={!!busy}
+                    onClick={() => remove(d)}
+                  >
+                    <Trash2 />
+                  </button>
+                )}
+              </div>
+            ))}
+            {chunks.length > 0 && (
+              <h3 className="my-4 break-all">{chunks[0].source}</h3>
+            )}
+            {chunks.map((p, i) => (
+              <button className="result" key={i} onClick={() => inspect(p)}>
+                <small>
+                  Page {p.page} · Passage {p.number}
+                </small>
+                {p.text}
+              </button>
+            ))}
+          </section>
+        ) : (
+          <>
+            {!home && (
+              <div className="conversation grow overflow-auto" ref={scroll}>
+                <div className="wrap">
+                  {[
+                    ...(thread?.turns ?? []),
+                    ...(pending ? [pending] : []),
+                  ].map((turn, i) => (
+                    <Message
+                      key={i}
+                      turn={turn}
+                      fresh={turn === pending || turn === latest}
+                      draft={turn === pending ? pending.draft : undefined}
+                      streamed={turn === latest && turn === streamed.current}
+                      inspect={inspect}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        {busy && !pending && (
+          <p role="status" className="wrap flex items-center gap-2 py-4">
+            <LoaderCircle className="animate-spin" />
+            {busy}
+          </p>
+        )}
+        <div className={"wrap relative " + (home ? "welcome" : "")}>
+          {home && (
+            <>
+              <img
+                src="/mark.svg"
+                width="50"
+                className="mx-auto mb-6"
+                alt="KREVENTIQ"
+              />
+              <h1>What would you like to explore?</h1>
+              <p className="subtitle">
+                Ask a question or find a passage across your documents.
+              </p>
+            </>
+          )}
+          {error && (
+            <p role="alert">
+              {error}{" "}
+              {!docs && (
+                <button onClick={() => run("Connecting…", refresh)}>
+                  Reconnect
+                </button>
+              )}
+              <button title="Dismiss" onClick={() => fail("")}>
+                <X />
+              </button>
+            </p>
+          )}
+          {notice && <p role="status">{notice}</p>}
+          {!library && (
+            <>
+              <div className="composer" ref={composer}>
+                <textarea
+                  ref={input}
+                  aria-label="Question"
+                  rows={2}
+                  maxLength={1500}
+                  disabled={!!busy}
+                  placeholder={
+                    mode === "chat"
+                      ? "Ask KREVENTIQ anything…"
+                      : "Search for a passage…"
+                  }
+                  onChange={(e) => setHasDraft(Boolean(e.target.value.trim()))}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    title="Upload PDF to library"
+                    disabled={!!busy}
+                    onClick={() => upload.current?.click()}
+                  >
+                    {home ? <Plus /> : <Paperclip />}
+                  </button>
+                  <div className="modes">
+                    <button
+                      aria-pressed={mode === "chat"}
+                      onClick={() => setMode("chat")}
+                    >
+                      <MessageSquare />
+                      Chat
+                    </button>
+                    <button
+                      aria-pressed={mode === "search"}
+                      onClick={() => setMode("search")}
+                    >
+                      <Search />
+                      Search
+                    </button>
+                  </div>
+                  <button
+                    title={pending ? "Stop generating" : "Send"}
+                    className="send ml-auto"
+                    disabled={!pending && (!hasDraft || !!busy)}
+                    onClick={() =>
+                      pending ? pending.controller.abort() : send()
+                    }
+                  >
+                    {pending ? (
+                      <Square size={14} fill="currentColor" />
+                    ) : (
+                      <ArrowUp />
+                    )}
+                  </button>
+                </div>
+              </div>
+              {home && (
+                <div className="prompts">
+                  {prompts.map(([Icon, label, q]) => (
+                    <button
+                      key={q}
+                      className="pill"
+                      title={q}
+                      onClick={() => {
+                        edit(q);
+                        input.current?.focus();
+                      }}
+                    >
+                      <Icon />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {!library && (
+          <small className="hint">
+            Each question stands alone. Check answers against the cited pages.
+          </small>
+        )}
+      </main>
+      {source && <Evidence passage={source} close={() => inspect(undefined)} />}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

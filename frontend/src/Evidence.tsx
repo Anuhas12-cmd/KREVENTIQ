@@ -1,0 +1,227 @@
+import type { Draft } from "./lib/draft";
+import {
+  useSyncExternalStore,
+  useLayoutEffect,
+  useRef,
+  useEffect,
+  useState,
+} from "react";
+import { ExternalLink, FileText, X } from "lucide-react";
+import { api, type Passage, type Turn } from "@/lib/api";
+
+export function Evidence({
+  passage,
+  close,
+}: {
+  passage: Passage;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [preview, setPreview] = useState(false);
+  const [available, setAvailable] = useState<boolean>();
+  useEffect(() => {
+    let current = true;
+    api
+      .chunks(passage.source)
+      .then((rows) => {
+        if (current)
+          setAvailable(
+            rows.some(
+              (row) =>
+                row.page === passage.page &&
+                row.number === passage.number &&
+                row.text === passage.text,
+            ),
+          );
+      })
+      .catch(() => {
+        if (current) setAvailable(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [passage]);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      onCancel={close}
+      aria-label="Source evidence"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <section className="flex flex-col gap-4 h-full p-5">
+        <header className="flex justify-between items-center">
+          <h2>Source evidence</h2>
+          <button aria-label="Close evidence" onClick={close}>
+            <X />
+          </button>
+        </header>
+        <h3 className="break-all">
+          {passage.source} · Page {passage.page}
+        </h3>
+        <blockquote className="overflow-auto">{passage.text}</blockquote>
+        {available ? (
+          <div className="flex gap-4 flex-wrap">
+            <button className="pill" onClick={() => setPreview(!preview)}>
+              {preview ? "Hide PDF" : "Preview PDF"}
+            </button>
+            <a href={api.pdf(passage)} target="_blank" rel="noreferrer">
+              Open page {passage.page} <ExternalLink />
+            </a>
+          </div>
+        ) : (
+          <small>
+            {available === false
+              ? "This excerpt could not be matched to the current library. PDF links are unavailable."
+              : "Checking the current library…"}
+          </small>
+        )}
+        {preview && (
+          <iframe
+            title="Original PDF"
+            className="w-full grow min-h-52"
+            src={api.pdf(passage)}
+          />
+        )}
+      </section>
+    </dialog>
+  );
+}
+
+export function ResponseView({
+  turn,
+  fresh,
+  draft,
+  streamed,
+  inspect,
+}: {
+  turn: Turn;
+  fresh: boolean;
+  draft?: Draft;
+  streamed: boolean;
+  inspect: (p: Passage) => void;
+}) {
+  const { answer, results } = turn;
+  return (
+    <article
+      className={fresh ? (streamed ? "fresh streamed" : "fresh") : undefined}
+    >
+      <p className="question">{turn.question}</p>
+      {!answer && !results ? (
+        draft && <LiveDraft draft={draft} mode={turn.mode} />
+      ) : (
+        <div className="reply" aria-live={fresh ? "polite" : "off"}>
+          <h3 className="flex gap-2 items-center mb-3">
+            <img src="/mark.svg" width="20" alt="" />
+            {answer ? "KREVENTIQ" : "Search results"}
+          </h3>
+          {answer && (
+            <>
+              {answer.status === "insufficient_evidence" && (
+                <small>Insufficient evidence</small>
+              )}
+              <p className="whitespace-pre-wrap">
+                {answer.answer.split(/(\[\d+\])/g).map((s, i) => {
+                  const citation = answer.citations.find(
+                    (c) => "[" + c.id + "]" === s,
+                  );
+                  return citation ? (
+                    <button
+                      className="citation"
+                      key={i}
+                      onClick={() => inspect(citation)}
+                    >
+                      {s}
+                    </button>
+                  ) : (
+                    s
+                  );
+                })}
+              </p>
+              <div className="sources flex flex-wrap gap-2 mt-4">
+                {answer.citations.map((c) => (
+                  <button
+                    key={c.id}
+                    className="pill"
+                    onClick={() => inspect(c)}
+                  >
+                    <FileText />[{c.id}] {c.source} · p. {c.page}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {results?.length === 0 && <p>No passages found.</p>}
+          {results?.map((p, i) => (
+            <button key={i} className="result" onClick={() => inspect(p)}>
+              <small>
+                {p.source} · Page {p.page} · Passage {p.number}
+              </small>
+              {p.text}
+            </button>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function LiveDraft({ draft, mode }: { draft: Draft; mode: Turn["mode"] }) {
+  const words = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  const tail = useRef<HTMLSpanElement>(null);
+  // Only follow new lines while the reader is already near the bottom.
+  useLayoutEffect(() => {
+    const node = tail.current;
+    const list = node?.closest(".conversation");
+    if (!list || list.scrollHeight - list.clientHeight - list.scrollTop > 65)
+      return;
+    if (list.scrollHeight > list.clientHeight)
+      list.scrollTop = list.scrollHeight;
+  }, [words]);
+  if (!words.length)
+    return (
+      <div className="focus-status" role="status">
+        <span className="focus-orbit" aria-hidden="true">
+          <i />
+        </span>
+        <span>
+          KREVENTIQ is {mode === "chat" ? "focusing" : "searching"}
+          <span aria-hidden="true" className="beats">
+            <i>.</i>
+            <i>.</i>
+            <i>.</i>
+          </span>
+        </span>
+      </div>
+    );
+  return (
+    <div className="live-reply">
+      <h3 className="flex gap-2 items-center mb-3">
+        <img src="/mark.svg" width="20" alt="" />
+        KREVENTIQ <small role="status">Draft · Checking sources</small>
+      </h3>
+      <p className="whitespace-pre-wrap" aria-live="off">
+        <span className="citation-slot" aria-hidden="true" />{" "}
+        {words.map((word, index) => (
+          <span key={index}>
+            {word.split("\n").map((part, line) =>
+              line === 0 ? (
+                part
+              ) : (
+                <span key={line}>
+                  {"\n"}
+                  <span className="citation-slot" aria-hidden="true" /> {part}
+                </span>
+              ),
+            )}
+          </span>
+        ))}
+        <span aria-hidden="true" ref={tail} className="live-cursor" />
+      </p>
+    </div>
+  );
+}

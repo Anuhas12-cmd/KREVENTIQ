@@ -1,0 +1,112 @@
+const root = "http://127.0.0.1:8000/api";
+export type Doc = {
+  source: string;
+  indexed_pages: number;
+  chunks: number;
+  removable: boolean;
+};
+export type Passage = {
+  source: string;
+  page: number;
+  number: number;
+  text: string;
+};
+export type Answer = {
+  answer: string;
+  status: "answered" | "comparison" | "insufficient_evidence";
+  citations: (Passage & { id: number })[];
+};
+export type Mode = "chat" | "search";
+export type Turn = {
+  question: string;
+  mode: Mode;
+  answer?: Answer;
+  results?: Passage[];
+};
+export type Thread = { id: string; turns: Turn[] };
+
+async function response(path: string, init?: RequestInit) {
+  const res = await fetch(root + path, init).catch(() => {
+    throw new Error(
+      "Cannot reach KREVENTIQ. Start python api.py on port 8000 and try again.",
+    );
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "Request failed (" + res.status + "). Please try again.",
+    );
+  }
+  return res;
+}
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await response(path, init);
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+async function streamAnswer(
+  init: RequestInit,
+  append: (text: string) => void,
+): Promise<Answer> {
+  const res = await response("/chat/stream", init);
+  if (!res.body) throw new Error("No answer stream. Please retry.");
+  // HTTP chunks can split a Unicode character or contain multiple NDJSON records.
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("The answer stream ended early. Please retry.");
+      buffer += value;
+      const lines = buffer.split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "word" && typeof event.text === "string")
+          append(event.text);
+        else if (event.type === "error") throw new Error(event.detail);
+        else if (
+          event.type === "final" &&
+          typeof event.answer?.answer === "string" &&
+          Array.isArray(event.answer.citations)
+        )
+          return event.answer;
+        else throw new Error("Unexpected chat response. Please retry.");
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+const path = (source: string) => "/documents/" + encodeURIComponent(source);
+export const api = {
+  list: () => request<Doc[]>("/documents"),
+  chunks: (name: string) => request<Passage[]>(path(name) + "/chunks"),
+  pdf: (p: Pick<Passage, "source" | "page">) =>
+    root + path(p.source) + "/pdf#page=" + p.page,
+  remove: (name: string) => request<void>(path(name), { method: "DELETE" }),
+  upload: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<Doc>("/documents", { method: "POST", body });
+  },
+  ask: async (
+    question: string,
+    mode: Mode,
+    signal: AbortSignal,
+    append: (word: string) => void,
+  ): Promise<Turn> => {
+    const init = {
+      signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    };
+    return mode === "chat"
+      ? { question, mode, answer: await streamAnswer(init, append) }
+      : { question, mode, results: await request<Passage[]>("/search", init) };
+  },
+};

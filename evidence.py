@@ -82,6 +82,61 @@ def generate_draft(model, tokens):
     return result["choices"][0]["text"].strip()
 
 
+def stream_draft(model, tokens, cancelled):
+    """Join Qwen subword tokens until the next word boundary, keeping whitespace."""
+    pending = ""
+    chunks = model.create_completion(prompt=tokens, temperature=0, stream=True,
+                                     max_tokens=ANSWER_TOKENS, stop=["<|im_end|>"])
+    for chunk in chunks:
+        if cancelled():
+            return
+        pending += chunk["choices"][0]["text"]
+        while boundary := re.search(r"(?<=\S)\s", pending):
+            yield pending[:boundary.start()]
+            pending = pending[boundary.start():]
+    if pending.strip():
+        yield pending.rstrip()
+
+
+def comparison_preview(chunks):
+    """Follow copied phrases even when Qwen skips a heading or inserts a label.
+
+    Only advance through literal PDF text. Three matching words anchor the
+    position, so an isolated number cannot switch the preview to another PDF.
+    """
+    sources = [chunk["text"].split() for chunk in chunks]
+    current, offset = 0, 0
+    recent = []
+
+    def advance(word, draft):
+        nonlocal current, offset
+        recent.append(word.strip())
+        if len(recent) < 3:
+            return ""
+        del recent[:-3]
+        for index in range(current, len(sources)):
+            source = sources[index]
+            start = offset if index == current else 0
+            for end in range(max(3, start + 1), len(source) + 1):
+                if source[end-3:end] == recent:
+                    prefix = ""
+                    if index != current:
+                        # Qwen can jump between PDFs or skip a sentence. Finish
+                        # the prior excerpt before opening the next source.
+                        lines = supported_lines(draft, chunks)
+                        for previous in range(current, index):
+                            used = offset if previous == current else 0
+                            rest = lines[previous].split()[used:]
+                            if rest:
+                                prefix += (" " if used else "") + " ".join(rest)
+                            prefix += "\n"
+                    current, offset = index, end
+                    return prefix + (" " if start else "") + " ".join(source[start:end])
+        return ""
+
+    return advance
+
+
 def supported_lines(draft, chunks):
     """Attach citations in Python. Comparisons may only quote source sentences."""
     if len(chunks) == 1:

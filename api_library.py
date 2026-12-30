@@ -9,7 +9,7 @@ import pymupdf
 from fastapi import HTTPException
 from llama_cpp import Llama
 
-from evidence import choose, generate_draft, pack, supported_lines
+from evidence import choose, comparison_preview, generate_draft, pack, stream_draft, supported_lines
 from hybrid import HybridSearch
 from lexical import BM25, keywords
 from process_documents import FOLDER, process_pdf
@@ -120,8 +120,10 @@ class Library:
             self.search.bm25 = lexical
             self.search.dense.count = len(rows)
 
-    def ask(self, question):
+    def ask(self, question, on_word=None, cancelled=lambda: False):
         matches, reason = choose(question, self.search.rank(question), keywords)
+        if cancelled():
+            return
         if reason:
             return dict(status="insufficient_evidence", answer=reason, citations=[])
         if self.model is None:
@@ -129,7 +131,27 @@ class Library:
         kept, tokens = pack(self.model, question, matches)
         if len(kept) != len(matches):
             raise HTTPException(422, "Question and evidence exceed the context window.")
-        lines = supported_lines(generate_draft(self.model, tokens), kept)
+        if on_word is None:
+            draft = generate_draft(self.model, tokens)
+        else:
+            draft = ""
+            preview = True
+            quote = comparison_preview(kept) if len(kept) > 1 else None
+            for word in stream_draft(self.model, tokens, cancelled):
+                draft += word
+                # Never preview invented numbers or model-generated citations.
+                # For comparisons only show text copied in source order.
+                if quote:
+                    excerpt = quote(word, draft)
+                    if excerpt:
+                        on_word(excerpt)
+                elif preview:
+                    preview = bool(supported_lines(draft.strip(), kept))
+                    if preview:
+                        on_word(word)
+            if cancelled():
+                return
+        lines = supported_lines(draft.strip(), kept)
         if not lines:
             return dict(status="insufficient_evidence", answer="I could not verify an answer.", citations=[])
         return dict(status="comparison" if len(lines) > 1 else "answered",

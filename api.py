@@ -1,13 +1,16 @@
 """KREVENTIQ HTTP interface. Run python api.py for local development."""
 
+import asyncio
 from contextlib import asynccontextmanager
+import json
+import logging
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from filelock import Timeout
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -69,8 +72,9 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
                 try:
                     yield
                 finally:
-                    if app.state.library.model is not None:
-                        app.state.library.model.close()
+                    with lock:
+                        if app.state.library.model is not None:
+                            app.state.library.model.close()
         except Timeout as exc:
             raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
 
@@ -155,6 +159,51 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         """Ask a standalone question and get numbered citations when supported."""
         with lock:
             return app.state.library.ask(body.question)
+
+    @app.post("/api/chat/stream", tags=["Retrieval"], response_class=StreamingResponse,
+              responses={200: {"content": {"application/x-ndjson": {}}}})
+    async def stream_chat(body: Question):
+        """Stream provisional word events, then one final answer or error as NDJSON."""
+        loop = asyncio.get_running_loop()
+        queue = asyncio.Queue()
+        stopped = Event()
+
+        def emit(event):
+            if not stopped.is_set():
+                loop.call_soon_threadsafe(queue.put_nowait, event)
+
+        def generate():
+            # Keep the model on one worker. The answer token budget bounds the
+            # queue, so a slow client never holds the library lock during I/O.
+            try:
+                with lock:
+                    if stopped.is_set():
+                        return
+                    result = app.state.library.ask(
+                        body.question, lambda word: emit({"type": "word", "text": word}),
+                        stopped.is_set)
+                if result is not None:
+                    emit({"type": "final", "answer": Answer.model_validate(result).model_dump()})
+            except HTTPException as exc:
+                emit({"type": "error", "detail": exc.detail})
+            except Exception:
+                logging.exception("Chat generation failed")
+                emit({"type": "error", "detail": "Generation failed. Please try again."})
+
+        async def events():
+            worker = loop.run_in_executor(None, generate)
+            try:
+                while True:
+                    event = await queue.get()
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+                    if event["type"] != "word":
+                        break
+            finally:
+                stopped.set()
+                worker.cancel()
+
+        return StreamingResponse(events(), media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     return app
 
