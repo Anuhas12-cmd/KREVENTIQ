@@ -22,6 +22,7 @@ import {
   Unlink,
   Pin,
   Activity,
+  Download,
 } from "lucide-react";
 import {
   api,
@@ -67,6 +68,68 @@ function previousChat(turns: Turn[]) {
     if (t.mode !== "chat") break;
     if (t.answer?.citations.length) return t;
   }
+}
+function markdownReport(thread: Thread, sources?: string[]) {
+  const lines = [
+    "# KREVENTIQ research report",
+    "",
+    "Generated: " + new Date().toISOString(),
+    "",
+  ];
+  if (sources?.length) lines.push("Source scope: " + sources.join(", "), "");
+  for (const [index, turn] of thread.turns.entries()) {
+    lines.push("## " + (index + 1) + ". " + turn.question, "");
+    if (turn.answer) {
+      lines.push(turn.answer.answer, "");
+      if (turn.answer.citations.length) {
+        lines.push("### Sources", "");
+        for (const citation of turn.answer.citations)
+          lines.push(
+            "- [" +
+              citation.id +
+              "] " +
+              citation.source +
+              ", page " +
+              citation.page +
+              ", passage " +
+              citation.number,
+          );
+        lines.push("");
+      }
+    } else if (turn.analysis) {
+      lines.push(
+        "**" + turn.analysis.status + "** - " + turn.analysis.summary,
+        "",
+        "### Evidence",
+        "",
+      );
+      for (const item of turn.analysis.items)
+        lines.push(
+          "- " +
+            item.label +
+            ": " +
+            item.value +
+            " - " +
+            item.passage.source +
+            ", page " +
+            item.passage.page,
+        );
+      lines.push("");
+    } else if (turn.results) {
+      lines.push("### Ranked passages", "");
+      for (const passage of turn.results)
+        lines.push(
+          "- " +
+            passage.source +
+            ", page " +
+            passage.page +
+            ": " +
+            passage.text,
+        );
+      lines.push("");
+    }
+  }
+  return lines.join(String.fromCharCode(10));
 }
 function App() {
   const mobile = useMedia("(max-width: 760px)");
@@ -477,6 +540,27 @@ function App() {
               ? "Document library"
               : thread?.turns[0].question || "New chat"}
           </span>
+          {thread && (
+            <button
+              className="export-report"
+              title="Download research report"
+              onClick={() => {
+                const blob = new Blob(
+                  [markdownReport(thread, thread.sources)],
+                  { type: "text/markdown;charset=utf-8" },
+                );
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "kreventiq-report.md";
+                link.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <Download />
+              <span>Export</span>
+            </button>
+          )}
           {!library && (
             <SourcePicker
               docs={docs ?? []}
