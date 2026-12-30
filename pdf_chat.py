@@ -97,7 +97,7 @@ def main():
 
 def chat(search=None, chunks=None):
     if search is not None:
-        from semantic import select
+        from evidence import answer, choose
     print("KREVENTIQ | Type exit to quit.")
     model = None
     while True:
@@ -113,7 +113,17 @@ def chat(search=None, chunks=None):
             ranked = search.rank(question)
             for score, candidate in ranked[:3]:
                 print(f"Cosine {score:.3f} | {citation(candidate)}")
-            matches = select(ranked)
+            matches, reason = choose(question, ranked, keywords)
+            if reason:
+                print(reason)
+                continue
+            if model is None:
+                model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
+            try:
+                answer(model, question, matches, citation)
+            except ValueError as error:
+                print("Could not generate an answer:", error)
+            continue
         if not matches:
             print("No matching passage. Try words used in the PDF.")
             continue
@@ -131,11 +141,11 @@ def chat(search=None, chunks=None):
         if model is None:
             model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
         try:
-            answer = generate(model, prompt)
+            response = generate(model, prompt)
         except ValueError as error:
             print("Could not generate an answer:", error)
             continue
-        print("\nKREVENTIQ:", answer)
+        print("\nKREVENTIQ:", response)
         print("Retrieved source:", citation(chunk))
 
 
