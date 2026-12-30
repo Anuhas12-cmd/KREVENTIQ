@@ -2,29 +2,16 @@
 
 import argparse
 import json
-import re
 
 from llama_cpp import Llama
 
 from kreventiq import FOLDER, generate
+from lexical import keywords
 
 
 def load_chunks():
     data = (FOLDER / "chunks.json").read_text(encoding="utf-8")
     return json.loads(data)
-
-
-STOP_WORDS = set("""
-    a an the and or is are was were be do does did how what when where who
-    which why many much long i my you your we our can could may would should
-    to at for of in on from with by there it please tell me about
-""".split())
-
-
-def keywords(text):
-    # Keep hyphenated words together so "e-books" and "books" stay distinct.
-    words = re.findall(r"\w+(?:-\w+)*", text.casefold().replace("ebooks", "e-books"))
-    return set(words) - STOP_WORDS
 
 
 def retrieve(question, chunks):
@@ -59,6 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--keyword", action="store_true", help="Phase 2 keyword scoring")
+    mode.add_argument("--semantic", action="store_true", help="Phase 5 pgvector without hybrid ranking")
     mode.add_argument("--memory", action="store_true", help="Phase 3 exact in-memory ranking")
     args = parser.parse_args()
     if not args.keyword and not all((FOLDER / ".models" / f).exists()
@@ -67,17 +55,27 @@ def main():
         return
 
     if not (args.keyword or args.memory):
+        from filelock import Timeout
         from local_postgres import database
         from semantic import Encoder
         from vector_store import VectorSearch
-        with database() as db:
-            try:
-                search = VectorSearch(db, Encoder())
-            except ValueError as error:
-                print(error)
-                return
-            print(f"PostgreSQL | {search.count} saved passages")
-            chat(search=search)
+        try:
+            with database() as db:
+                try:
+                    search = VectorSearch(db, Encoder())
+                except ValueError as error:
+                    print(error)
+                    return
+                print(f"PostgreSQL | {search.count} saved passages")
+                if not args.semantic:
+                    from hybrid import HybridSearch, MODEL
+                    if not MODEL.exists():
+                        print("Run python hybrid.py once or use --semantic.")
+                        return
+                    search = HybridSearch(search, search.passages())
+                chat(search=search, hybrid=not args.semantic)
+        except Timeout:
+            print("Database busy. Type exit in the other chatbot or wait for indexing to finish.")
         return
 
     try:
@@ -95,7 +93,7 @@ def main():
         chat(chunks=chunks)
 
 
-def chat(search=None, chunks=None):
+def chat(search=None, chunks=None, hybrid=False):
     if search is not None:
         from evidence import answer, choose
     print("KREVENTIQ | Type exit to quit.")
@@ -112,7 +110,8 @@ def chat(search=None, chunks=None):
         else:
             ranked = search.rank(question)
             for score, candidate in ranked[:3]:
-                print(f"Cosine {score:.3f} | {citation(candidate)}")
+                metric = "Hybrid" if hybrid else "Cosine"
+                print(f"{metric} {score:.3f} | {citation(candidate)}")
             matches, reason = choose(question, ranked, keywords)
             if reason:
                 print(reason)

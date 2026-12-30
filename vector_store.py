@@ -12,7 +12,7 @@ RANK_SQL = """
     SELECT source, page, number, body, 1 - (embedding <=> %s) AS similarity
     FROM passages
     ORDER BY embedding <=> %s
-    LIMIT 3
+    LIMIT %s
 """
 
 
@@ -74,11 +74,15 @@ class VectorSearch:
         if not compatible:
             raise ValueError("Rebuild the index with vector_store.py.")
 
-    def rank(self, question):
+    def passages(self):
+        rows = self.db.execute("SELECT source,page,number,body FROM passages ORDER BY source,page,number")
+        return [dict(source=s, page=p, number=n, text=t) for s, p, n, t in rows]
+
+    def rank(self, question, limit=3):
         if not question.strip():
             return []
         query = self.encoder.encode([QUERY_PREFIX + question])[0]
-        rows = self.db.execute(RANK_SQL, (query, query))
+        rows = self.db.execute(RANK_SQL, (query, query, limit))
         return [(score, {"source": source, "page": page, "number": number, "text": text})
                 for source, page, number, text, score in rows]
 

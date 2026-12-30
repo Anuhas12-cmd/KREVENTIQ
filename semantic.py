@@ -34,18 +34,22 @@ def verified(path, digest):
         return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
 
+def download(base, remote, path, digest):
+    if not verified(path, digest):
+        temp = path.with_suffix(".part")
+        print("Downloading", remote)
+        urlretrieve(base + remote, temp)
+        if not verified(temp, digest):
+            raise ValueError(f"Download failed verification: {remote}")
+        temp.replace(path)
+    print("Verified", path.name)
+
+
 def setup():
     MODELS.mkdir(exist_ok=True)
     for remote, digest in FILES.items():
         path = MODELS / Path(remote).name
-        if not verified(path, digest):
-            temp = path.with_suffix(".part")
-            print("Downloading", remote)
-            urlretrieve(BASE + remote, temp)
-            if not verified(temp, digest):
-                raise ValueError(f"Download failed verification: {remote}")
-            temp.replace(path)
-        print("Verified", path.name)
+        download(BASE, remote, path, digest)
 
 
 class Encoder:
@@ -79,13 +83,13 @@ class SemanticSearch:
         self.chunks = chunks
         self.vectors = self.encoder.encode([c["text"] for c in chunks])
 
-    def rank(self, question):
+    def rank(self, question, limit=None):
         if not question.strip():
             return []
         query = self.encoder.encode([QUERY_PREFIX + question])[0]
         # For unit vectors, the dot product equals cosine similarity.
         scores = self.vectors @ query
-        return sorted(zip(scores.tolist(), self.chunks), key=lambda item: -item[0])
+        return sorted(zip(scores.tolist(), self.chunks), key=lambda item: -item[0])[:limit]
 
 
 if __name__ == "__main__":

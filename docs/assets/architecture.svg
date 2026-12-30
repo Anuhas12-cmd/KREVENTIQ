@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="568" viewBox="0 0 1080 568">
   <title>KREVENTIQ local architecture</title>
-  <desc>PDFs are extracted, cleaned and split into chunks.json. The indexer stores embeddings in PostgreSQL. Questions retrieve up to three passages with pgvector. Selected passages go into a bounded prompt. Comparisons quote sources with page references.</desc>
+  <desc>PDFs are extracted, cleaned and split into chunks.json. The indexer stores embeddings in PostgreSQL. BM25 and pgvector retrieve candidates. MiniLM reranks them. Selected passages go into a bounded prompt. Comparisons quote sources with page references.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
       <path d="M0 0L10 5L0 10Z" fill="#9fb6ce"/>
@@ -56,8 +56,8 @@
     <path d="M934 371V377M944 371V377M934 401V407M944 401V407M921 384H927M921 394H927M951 384H957M951 394H957"/>
   </g>
   <text x="141" y="437">Question</text><text x="141" y="465" class="sub">Terminal input</text>
-  <text x="407" y="437">Rank passages</text><text x="407" y="465" class="sub">pgvector + cosine</text>
-  <text x="673" y="437">Build prompt</text><text x="673" y="465" class="sub">Up to 3 passages</text>
+  <text x="407" y="437">Hybrid search</text><text x="407" y="465" class="sub">pgvector + BM25</text>
+  <text x="673" y="437">Rerank + select</text><text x="673" y="465" class="sub">Up to 3 passages</text>
   <text x="939" y="437">Qwen2.5 0.5B</text><text x="939" y="465" class="sub">Cited response</text>
   <path class="link" d="M255 422H292"/><path class="link" d="M521 422H558"/><path class="link" d="M787 422H824"/>
   <path class="link" d="M407 491V516Q407 529 420 529H452"/>

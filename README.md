@@ -49,7 +49,7 @@ Sources
 ```
 
 > [!NOTE]
-> **Phase 5 · Multi-source answers** — Search considers the top three passages. For comparisons, Qwen helps select sentences and Python quotes each source separately. This keeps the numbers and their page references together. Single-passage questions still get a generated answer.
+> **Phase 6 · Hybrid search** — BM25 and pgvector find candidates. A local cross-encoder helps rank them before the chatbot considers up to three passages. For comparisons, Qwen helps select sentences and Python quotes each source separately. This keeps the numbers and their page references together. Single-passage questions still get a generated answer.
 
 ## Quick start
 
@@ -79,14 +79,14 @@ The two sample PDFs produce **four pages and five chunks**. Open `chunks.json` a
 Add a text-based PDF directly to [documents/](documents/) and rerun the command. Each run replaces `chunks.json`. The script reports unreadable files and pages without extractable text. Scanned pages may require OCR. The cleaner recognizes the sample handbook's headers and footers, so inspect the output for other layouts.
 
 <details>
-<summary><b>2. Add semantic search and local chat · about 625 MB of models</b></summary>
+<summary><b>2. Add hybrid search and local chat · about 716 MB of models</b></summary>
 
 
-The Windows setup includes PostgreSQL and pgvector. No separate database installation or Docker setup is required. First, download the embedding model and build the index.
+The Windows setup includes PostgreSQL and pgvector. No separate database installation or Docker setup is required. First, download the embedding model and reranker, then build the index.
 
 ```powershell
 uv pip install -r requirements-semantic.txt -r requirements-db.txt
-.\.venv\Scripts\python.exe semantic.py
+.\.venv\Scripts\python.exe hybrid.py
 .\.venv\Scripts\python.exe vector_store.py
 ```
 
@@ -132,7 +132,8 @@ The indexer rejects empty snapshots to protect the last working index. Updated t
 
 | Mode | How it searches |
 | --- | --- |
-| `pdf_chat.py` | PostgreSQL orders by cosine distance and returns up to three passages. |
+| `pdf_chat.py` | Combines pgvector and BM25, then reranks locally. |
+| `pdf_chat.py --semantic` | PostgreSQL orders by cosine distance and returns up to three passages. |
 | `pdf_chat.py --memory` | Rebuilds vectors from JSON and compares every passage with NumPy. |
 | `pdf_chat.py --keyword` | Counts shared words in JSON without an embedding model. |
 
@@ -140,26 +141,35 @@ The HNSW index supports approximate nearest-neighbor search. PostgreSQL may choo
 
 **Local development on Windows.** [local_postgres.py](local_postgres.py) starts a password-authenticated, loopback-only server on demand and stops it on normal exit. Run one database command at a time. The database, log and generated password stay under `%LOCALAPPDATA%\KREVENTIQ\postgres-16` in a folder keyed to the checkout path. Moving the checkout creates a separate index. The bundled PostgreSQL 16.2 and pgvector 0.6.2 are for this local exercise. Use a maintained server for deployment.
 
+## Hybrid retrieval
+
+1. **Find candidates.** PostgreSQL returns up to 12 semantic matches. At startup, BM25 builds an in-memory word index from the same saved passages. It returns up to 12 matches, giving weight to uncommon terms.
+2. **Merge lists.** Reciprocal rank fusion adds `1 / (10 + rank)` per list for each unique passage. Up to 12 candidates survive. Letter-led codes containing digits, such as `KRV-7292`, require an exact token match.
+3. **Rerank.** The [MiniLM cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) reads each question and candidate together. The final score blends semantic similarity, rank votes and the model output. It can exceed 1 and is not a probability.
+4. **Choose evidence.** The top three results go through the existing citation and evidence checks. Try *How much time do I get to pick up a hold?* and compare with `--semantic`.
+
+The reranker adds CPU work and BM25 keeps passage text in RAM. The weights were tuned on the sample library. For a larger collection, measure latency, memory use and retrieval quality on separate questions.
+
 ## Semantic search experiment
 
-[BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) encodes English text locally via ONNX Runtime. Run `semantic.py` once to download and verify the pinned encoder and tokenizer. [Qwen](kreventiq.py) writes the response using the retrieved passage.
+[BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) encodes English text locally via ONNX Runtime. Run `hybrid.py` once to download and verify both retrieval models and their shared tokenizer. [Qwen](kreventiq.py) writes the response using the retrieved passage.
 
 ```powershell
 .\.venv\Scripts\python.exe evaluate.py
-.\.venv\Scripts\python.exe -m unittest -v test_semantic
+.\.venv\Scripts\python.exe -m unittest -v
 .\.venv\Scripts\python.exe pdf_chat.py --keyword
 ```
 
-| Sample check | Keyword | Semantic |
-| --- | ---: | ---: |
-| Single correct passage selected | 9/13 | 11/13 |
-| Unrelated questions skipped | 4/4 | 4/4 |
+| Sample check | Keyword | Semantic | Hybrid |
+| --- | ---: | ---: | ---: |
+| Single correct passage selected | 9/13 | 11/13 | 12/13 |
+| Unrelated questions skipped | 4/4 | 4/4 | 4/4 |
 
 [Evaluation questions](docs/questions.txt) use the bundled samples only. Labels m1–m3 refer to handbook pages, d1–d2 to digital guide chunks and `-` to no match. We chose the cutoffs on these examples. The results measure retrieval on this small set, not general accuracy or answer quality. The evaluation prints a score chart and each method’s misses.
 
-**How ranking works.** Each passage and question becomes a vector of 384 numbers. Divide each vector by its length, then sum the products of corresponding coordinates. This dot product of unit vectors is cosine similarity. A higher score means closer directions, not a probability. The single-passage baseline skips scores below 0.55 and asks for clarification when the top two are less than 0.01 apart. The table above measures this baseline, not multi-source answer quality.
+**How ranking works.** Each passage and question becomes a vector of 384 numbers. Divide each vector by its length, then sum the products of corresponding coordinates. This dot product of unit vectors is cosine similarity. A higher score means closer directions, not a probability. The single-passage baseline skips scores below 0.55 and asks for clarification when the top two are less than 0.01 apart. The table measures passage selection only.
 
-The comparison experiment uses the Phase 3 in-memory implementation. Inputs are truncated to 512 encoder tokens. Recheck the cutoffs for other document collections.
+The comparison uses the in-memory sample vectors for both semantic and hybrid modes. Inputs are truncated to 512 encoder tokens. Recheck the cutoffs for other document collections.
 
 ## Chunking experiment
 
@@ -214,10 +224,12 @@ The processor writes JSON. The indexer syncs it to PostgreSQL, where the chatbot
 | Script | What to look for |
 | --- | --- |
 | [evidence.py](evidence.py) | Choose passages, budget tokens and bind answers to sources. |
+| [lexical.py](lexical.py) | Tokenize text and score BM25 postings. |
+| [hybrid.py](hybrid.py) | Fuse the two result lists and rerank candidates. |
 | [semantic.py](semantic.py) | Download the encoder, embed passages and rank by cosine similarity. |
 | [vector_store.py](vector_store.py) | Sync changed passages, build the HNSW index and retrieve the closest matches. |
 | [local_postgres.py](local_postgres.py) | Start and stop the local database while preserving its data. |
-| [evaluate.py](evaluate.py) | Compare the two retrieval methods on labeled questions. |
+| [evaluate.py](evaluate.py) | Compare three retrieval methods on labeled questions. |
 | [pdf_chat.py](pdf_chat.py) | Run the chat loop and format page references. |
 | [kreventiq.py](kreventiq.py) | Compare with the original notes chatbot and inspect the shared generation function. |
 | [read_pdf.py](read_pdf.py) | Extract text and preserve page numbers with PyMuPDF. |
@@ -240,8 +252,9 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 | Evaluate semantic retrieval against the keyword baseline | Complete |
 | Persist vectors and introduce indexed search with pgvector | Complete |
 | Combine passages and improve citations | Complete |
-| Evaluate hybrid search and reranking | **Next** |
-| Build a FastAPI and React workspace | Planned |
+| Evaluate hybrid search and reranking | Complete |
+| Build a FastAPI backend | **Next** |
+| Build a React workspace | Planned |
 | Implement and evaluate Verity, Chronos and Neuron | Planned |
 
 ## FAQ

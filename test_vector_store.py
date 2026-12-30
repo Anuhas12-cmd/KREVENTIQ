@@ -51,7 +51,7 @@ class DatabaseTests(unittest.TestCase):
             # A tiny table normally favors a scan. Exercise the index explicitly.
             db.execute("SET enable_seqscan = off")
             q = self.reference.vectors[0]
-            plan = db.execute("EXPLAIN " + RANK_SQL, (q, q)).fetchall()
+            plan = db.execute("EXPLAIN " + RANK_SQL, (q, q, 3)).fetchall()
             self.assertIn("passages_cosine", str(plan))
             for line in (FOLDER / "docs/questions.txt").read_text(encoding="utf-8").splitlines():
                 question = line.split("|", 1)[1]
