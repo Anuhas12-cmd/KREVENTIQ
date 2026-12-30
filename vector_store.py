@@ -78,11 +78,23 @@ class VectorSearch:
         rows = self.db.execute("SELECT source,page,number,body FROM passages ORDER BY source,page,number")
         return [dict(source=s, page=p, number=n, text=t) for s, p, n, t in rows]
 
-    def rank(self, question, limit=3):
+    def rank(self, question, limit=3, *, sources=None):
         if not question.strip():
             return []
         query = self.encoder.encode([QUERY_PREFIX + question])[0]
-        rows = self.db.execute(RANK_SQL, (query, query, limit))
+        if sources is None:
+            rows = self.db.execute(RANK_SQL, (query, query, limit))
+        else:
+            # Rank the subset exactly. Filtering global HNSW hits after LIMIT
+            # can lose every relevant passage in a small document.
+            rows = self.db.execute("""
+                WITH chosen AS MATERIALIZED (
+                    SELECT source, page, number, body, embedding
+                    FROM passages WHERE source = ANY(%s)
+                )
+                SELECT source, page, number, body, 1 - (embedding <=> %s) AS similarity
+                FROM chosen ORDER BY similarity DESC, source, page, number LIMIT %s
+            """, (list(sources), query, limit))
         return [(score, {"source": source, "page": page, "number": number, "text": text})
                 for source, page, number, text, score in rows]
 

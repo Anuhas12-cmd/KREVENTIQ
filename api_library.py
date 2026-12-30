@@ -12,7 +12,7 @@ from llama_cpp import Llama
 from conversation import focused_quote, resolve, subject
 from evidence import choose, comparison_preview, generate_draft, pack, stream_draft, supported_lines
 from hybrid import HybridSearch
-from intelligence import Index
+from intelligence import Index, topics
 from lexical import BM25, keywords
 from process_documents import FOLDER, process_pdf
 from semantic import Encoder, QUERY_PREFIX
@@ -50,6 +50,7 @@ class Library:
         dense = VectorSearch(db, self.encoder)
         self.chunks = dense.passages()
         self.intelligence = Index(self.chunks)
+        self._selection = None
         self.search = HybridSearch(dense, self.chunks)
         self.model = None
 
@@ -122,16 +123,38 @@ class Library:
                 raise
             self.chunks = rows
             self.intelligence = intelligence
+            self._selection = None
             self.search.bm25 = lexical
             self.search.dense.count = len(rows)
 
-    def ask(self, question, on_word=None, cancelled=lambda: False, *, context=None):
-        plan = resolve(question, context, self.chunks)
+    def scope(self, sources):
+        """Cache one selected view under the API lock. Never widen a stale selection."""
+        if sources is None:
+            return self.chunks, self.search.bm25, self.intelligence
+        names = frozenset(sources)
+        if self._selection is None or self._selection[0] != names:
+            rows = [c for c in self.chunks if c["source"] in names]
+            if not rows or names != {c["source"] for c in rows}:
+                raise HTTPException(409, "A selected PDF is unavailable. Update your sources to continue.")
+            self._selection = (names, (rows, BM25(rows), Index(rows)))
+        return self._selection[1]
+
+    def rank(self, question, sources=None):
+        _, lexical, _ = self.scope(sources)
+        return self.search.rank(question, sources=sources, lexical_index=lexical)
+
+    def ask(self, question, on_word=None, cancelled=lambda: False, *, context=None, sources=None):
+        passages, _, _ = self.scope(sources)
+        if context and sources is not None and any(r.source not in sources for r in context.references):
+            raise HTTPException(409, "The previous citation is outside your selected sources.")
+        plan = resolve(question, context, passages)
         if plan.reason:
             return dict(status="insufficient_evidence", answer=plan.reason, citations=[])
         question = plan.question
         if plan.passage is None:
-            ranked = self.search.rank(question)
+            ranked = self.rank(question, sources)
+            if sources and len(topics(question)) == 1 and subject(question) in ("books", "e-books"):
+                ranked = [(score, p) for score, p in ranked if subject(p["text"]) == subject(question)]
             if plan.label:
                 ranked = [(score, p) for score, p in ranked
                           if subject(p["text"]) == subject(question)]

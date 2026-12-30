@@ -121,6 +121,17 @@ export function ResponseView({
       className={fresh ? (streamed ? "fresh streamed" : "fresh") : undefined}
     >
       <p className="question">{turn.question}</p>
+      {turn.sources && (
+        <details className="source-note">
+          <summary>
+            {turn.sources.length === 1
+              ? turn.sources[0]
+              : turn.sources.length + " selected PDFs"}
+          </summary>
+          {turn.sources.length > 1 &&
+            turn.sources.map((name) => <small key={name}>{name}</small>)}
+        </details>
+      )}
       {!answer && !results && !analysis ? (
         draft && <LiveDraft draft={draft} mode={turn.mode} />
       ) : (

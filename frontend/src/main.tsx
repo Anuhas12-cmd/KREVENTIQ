@@ -37,6 +37,7 @@ import "./index.css";
 
 import { createDraft, type Draft } from "./lib/draft";
 import Aurora from "./Aurora";
+import { SourcePicker } from "./SourcePicker";
 import { ToolPicker, toolFor } from "./Intelligence";
 const Message = memo(ResponseView);
 const storageKey = "kreventiq.history.v1";
@@ -76,6 +77,7 @@ function App() {
   const [chunks, setChunks] = useState<Passage[]>([]);
   const [source, inspect] = useState<Passage>();
   const [pinned, pin] = useState<Passage>();
+  const [sources, setSources] = useState<string[]>();
   const [mode, setMode] = useState<Mode>("chat");
   const [asOf, setAsOf] = useState("");
   const [version, setVersion] = useState("");
@@ -99,10 +101,23 @@ function App() {
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const thread = threads.find((t) => t.id === active);
-  const lastChat =
+  const previous =
     thread?.turns.at(-1)?.mode === "chat"
       ? previousChat(thread.turns)
       : undefined;
+  const lastChat =
+    JSON.stringify(previous?.sources) === JSON.stringify(sources)
+      ? previous
+      : undefined;
+  function chooseSources(names?: string[]) {
+    setSources(names);
+    if (pinned && names && !names.includes(pinned.source)) pin(undefined);
+    if (thread)
+      persist(
+        threads.map((t) => (t === thread ? { ...t, sources: names } : t)),
+      );
+    fail("");
+  }
   const context: ChatContext | undefined =
     mode !== "chat"
       ? undefined
@@ -121,6 +136,15 @@ function App() {
     if (pinned) input.current?.focus();
   }, [pinned]);
   function askAbout(passage: Passage) {
+    if (sources && !sources.includes(passage.source)) {
+      inspect(undefined);
+      fail(
+        "Include " +
+          passage.source +
+          " in your sources before asking about this passage.",
+      );
+      return;
+    }
     inspect(undefined);
     if (library) navigate();
     setMode("chat");
@@ -128,7 +152,9 @@ function App() {
     fail("");
   }
   const home = !library && !thread && !busy;
-  const samples = docs?.some((d) => d.source === "moonleaf.pdf");
+  const samples =
+    docs?.some((d) => d.source === "moonleaf.pdf") &&
+    (!sources || sources.includes("moonleaf.pdf"));
   const prompts =
     samples && tool
       ? [[tool.icon, tool.prompt, tool.sample] as const]
@@ -216,6 +242,7 @@ function App() {
     }
   }
   function navigate(id = "", files = false) {
+    setSources(threads.find((t) => t.id === id)?.sources);
     pin(undefined);
     const last = threads.find((t) => t.id === id)?.turns.at(-1);
     setMode(last?.mode ?? "chat");
@@ -234,6 +261,10 @@ function App() {
   function send() {
     const question = input.current?.value.trim();
     if (!question || busy) return;
+    if (sources?.some((s) => !docs?.some((d) => d.source === s))) {
+      fail("A selected PDF is unavailable. Review sources before sending.");
+      return;
+    }
     if (mode === "chronos" && !asOf) {
       fail("Choose an effective date for Chronos.");
       return;
@@ -246,7 +277,7 @@ function App() {
     setLatest(undefined);
     const controller = new AbortController();
     const draft = createDraft();
-    setPending({ question, mode, controller, draft, filters });
+    setPending({ question, mode, controller, draft, filters, sources });
     edit("");
     void run(
       mode === "chat" ? "Checking your documents…" : "Finding passages…",
@@ -260,6 +291,7 @@ function App() {
             draft.append,
             filters,
             context,
+            sources,
           );
           if (controller.signal.aborted) {
             edit(question);
@@ -282,6 +314,7 @@ function App() {
               id,
               turns: [...(thread?.turns ?? []), turn],
               independent: thread?.independent,
+              sources,
             },
             ...threads.filter((t) => t.id !== id),
           ].slice(0, 30),
@@ -301,7 +334,12 @@ function App() {
     void run("Indexing PDF…", async () => {
       const doc = await api.upload(file);
       await refresh();
-      notify(doc.source + " is ready to search.");
+      notify(
+        doc.source +
+          (sources
+            ? " was uploaded. Select it in sources to use it here."
+            : " is ready to search."),
+      );
     });
   }
   function remove(doc: Doc) {
@@ -424,6 +462,14 @@ function App() {
               ? "Document library"
               : thread?.turns[0].question || "New chat"}
           </span>
+          {!library && (
+            <SourcePicker
+              docs={docs ?? []}
+              selected={sources}
+              apply={chooseSources}
+              disabled={!!busy || !docs}
+            />
+          )}
         </header>
         <input
           hidden
@@ -450,7 +496,7 @@ function App() {
               </button>
             </div>
             <p className="my-4">
-              All indexed PDFs are available in every chat. Up to 10 MiB per
+              Choose sources in each chat to limit retrieval. Up to 10 MiB per
               text PDF.
             </p>
             {docs?.map((d) => (

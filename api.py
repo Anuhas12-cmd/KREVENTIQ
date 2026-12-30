@@ -7,7 +7,7 @@ import json
 import logging
 from pathlib import Path
 from threading import Event, Lock
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,6 +25,8 @@ from process_documents import DOCUMENTS, OUTPUT
 class Question(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=1, max_length=1500, examples=["How many e-books can I borrow?"])
+    sources: list[Annotated[str, Field(min_length=1, max_length=180)]] | None = Field(
+        default=None, min_length=1, max_length=100, description="Exact indexed PDF names. Omit for all PDFs.")
 
 
 class ChatQuestion(Question):
@@ -109,7 +111,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         except Timeout as exc:
             raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
 
-    app = FastAPI(title="KREVENTIQ", version="0.10.0", lifespan=lifespan,
+    app = FastAPI(title="KREVENTIQ", version="0.11.0", lifespan=lifespan,
                   description="Local PDF search and cited chat. Start with the sample question below.")
     origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
                for port in (5173, 8000)]
@@ -183,7 +185,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
     def search(body: Question) -> list[Match]:
         """Rank passages without generating a response. Scores are not probabilities."""
         with lock:
-            return [dict(score=s, **c) for s, c in app.state.library.search.rank(body.question)]
+            return [dict(score=s, **c) for s, c in app.state.library.rank(body.question, body.sources)]
 
     @app.post("/api/analyze", tags=["Intelligence"], response_model_exclude_none=True)
     def analyze(body: AnalysisRequest) -> Analysis:
@@ -192,15 +194,16 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
             raise HTTPException(422, "Date and version filters belong to Chronos.")
         with lock:
             library = app.state.library
-            ranked = library.search.rank(body.question)
-            return Analysis.model_validate(library.intelligence.analyze(
+            ranked = library.rank(body.question, body.sources)
+            _, _, index = library.scope(body.sources)
+            return Analysis.model_validate(index.analyze(
                 body.mode, body.question, ranked, body.as_of, body.version))
 
     @app.post("/api/chat", tags=["Retrieval"], response_model_exclude_none=True)
     def chat(body: ChatQuestion) -> Answer:
         """Ask a standalone question or send bounded references for a follow-up."""
         with lock:
-            return app.state.library.ask(body.question, context=body.context)
+            return app.state.library.ask(body.question, context=body.context, sources=body.sources)
 
     @app.post("/api/chat/stream", tags=["Retrieval"], response_class=StreamingResponse,
               responses={200: {"content": {"application/x-ndjson": {}}}})
@@ -223,7 +226,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
                         return
                     result = app.state.library.ask(
                         body.question, lambda word: emit({"type": "word", "text": word}),
-                        stopped.is_set, context=body.context)
+                        stopped.is_set, context=body.context, sources=body.sources)
                 if result is not None:
                     emit({"type": "final", "answer": Answer.model_validate(result).model_dump(exclude_none=True)})
             except HTTPException as exc:

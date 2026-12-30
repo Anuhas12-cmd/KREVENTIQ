@@ -59,11 +59,17 @@ class HybridSearch:
         self.bm25 = BM25(chunks)
         self.reranker = Reranker()
 
-    def rank(self, question):
+    def rank(self, question, *, sources=None, lexical_index=None):
         if not question.strip():
             return []
-        dense = self.dense.rank(question, limit=POOL)
-        lexical = self.bm25.rank(question, limit=POOL)
+        if sources is None:
+            dense = self.dense.rank(question, limit=POOL)
+            lexical_index = self.bm25
+        else:
+            dense = self.dense.rank(question, limit=POOL, sources=sources)
+            if lexical_index is None:
+                lexical_index = BM25([c for c in self.bm25.chunks if c["source"] in sources])
+        lexical = lexical_index.rank(question, limit=POOL)
         cosine = {key(c): value for value, c in dense}
         query = keywords(question)
         codes = {t for t in query if re.match(r"[a-z]", t) and re.search(r"\d", t)}

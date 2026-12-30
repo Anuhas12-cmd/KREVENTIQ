@@ -43,6 +43,7 @@ export type Analysis = {
 };
 export type Filters = { as_of?: string; version?: number };
 export type Turn = {
+  sources?: string[];
   question: string;
   mode: Mode;
   answer?: Answer;
@@ -50,7 +51,12 @@ export type Turn = {
   analysis?: Analysis;
   filters?: Filters;
 };
-export type Thread = { id: string; turns: Turn[]; independent?: boolean };
+export type Thread = {
+  id: string;
+  turns: Turn[];
+  independent?: boolean;
+  sources?: string[];
+};
 export type ChatContext = {
   kind: "passage" | "follow_up";
   passages: Passage[];
@@ -149,6 +155,7 @@ export const api = {
     append: (word: string) => void,
     filters?: Filters,
     context?: ChatContext,
+    sources?: string[],
   ): Promise<Turn> => {
     const init = {
       signal,
@@ -156,6 +163,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         question,
+        sources,
         context:
           mode === "chat" && context ? await references(context) : undefined,
       }),
@@ -163,12 +171,17 @@ export const api = {
     if (mode !== "chat" && mode !== "search") {
       const analysis = await request<Analysis>("/analyze", {
         ...init,
-        body: JSON.stringify({ question, mode, ...filters }),
+        body: JSON.stringify({ question, mode, ...filters, sources }),
       });
-      return { question, mode, analysis, filters };
+      return { question, mode, analysis, filters, sources };
     }
     return mode === "chat"
-      ? { question, mode, answer: await streamAnswer(init, append) }
-      : { question, mode, results: await request<Passage[]>("/search", init) };
+      ? { question, mode, sources, answer: await streamAnswer(init, append) }
+      : {
+          question,
+          mode,
+          sources,
+          results: await request<Passage[]>("/search", init),
+        };
   },
 };

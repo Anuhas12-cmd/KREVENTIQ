@@ -63,11 +63,46 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(path + "/pdf").content, self.pdf)
         self.assertEqual(self.client.get(path + "/chunks").json()[0]["page"], 1)
         self.assertEqual(self.client.post("/api/search", json=q).json()[0]["source"], "equipment.pdf")
+        scoped = dict(q, sources=["equipment.pdf"])
+        self.assertEqual(self.client.post("/api/search", json=scoped).json()[0]["source"], "equipment.pdf")
         self.assertEqual(self.client.delete(path).status_code, 204)
+        self.assertEqual(self.client.post("/api/search", json=scoped).status_code, 409)
         self.assertFalse((self.folder / "equipment.pdf").exists())
         self.assertEqual(self.client.post("/api/search", json=q).json(), [])
         self.assertEqual(self.client.get(path + "/pdf").status_code, 404)
         self.assertEqual(len(json.loads(self.snapshot.read_text())), 5)
+
+    def test_scope_validation(self):
+        for sources, status in [([], 422), ([""], 422), (["moonleaf.pdf", "missing.pdf"], 409)]:
+            response = self.client.post("/api/search", json=dict(question="books", sources=sources))
+            self.assertEqual(response.status_code, status)
+
+    def test_scoped_retrieval_and_streaming(self):
+        q = dict(question="How many e-books can I borrow?", sources=["moonleaf.pdf"])
+        matches = self.client.post("/api/search", json=q).json()
+        self.assertTrue(matches)
+        self.assertEqual({m["source"] for m in matches}, {"moonleaf.pdf"})
+        self.assertEqual(self.client.post("/api/chat", json=q).json()["status"], "insufficient_evidence")
+        q["sources"] = ["digital_guide.pdf"]
+        events = self.client.post("/api/chat/stream", json=q)
+        final = json.loads(list(events.iter_lines())[-1])["answer"]
+        self.assertIn("3 e-books", final["answer"])
+        self.assertEqual({m["source"] for m in final["citations"]}, set(q["sources"]))
+        q["sources"].append("moonleaf.pdf")
+        q["question"] = "Compare borrowing policies for physical books and e-books."
+        answer = self.client.post("/api/chat", json=q).json()
+        self.assertEqual({m["source"] for m in answer["citations"]}, set(q["sources"]))
+
+    def test_tools_obey_selection(self):
+        for mode, question in [("verity", "Compare book and e-book limits"),
+                               ("chronos", "What are the e-book limits?"),
+                               ("neuron", "How can I claim an e-book?")]:
+            body = dict(mode=mode, question=question, sources=["moonleaf.pdf"])
+            if mode == "chronos":
+                body["as_of"] = "2024-06-01"
+            data = self.client.post("/api/analyze", json=body).json()
+            self.assertEqual(data["status"], "unknown")
+            self.assertTrue(all(item["passage"]["source"] == "moonleaf.pdf" for item in data["items"]))
 
     def stream(self, question):
         response = self.client.post("/api/chat/stream", json={"question": question})
@@ -103,6 +138,8 @@ class ApiTests(unittest.TestCase):
         self.assertIn("3 e-books", reply["answer"])
         self.assertEqual(reply["citations"][0]["source"], "digital_guide.pdf")
         ctx["kind"] = "passage"
+        excluded = dict(body, sources=["digital_guide.pdf"])
+        self.assertEqual(self.client.post("/api/chat", json=excluded).status_code, 409)
         body["question"] = "How many e-books can I borrow?"
         self.assertEqual(self.client.post("/api/chat", json=body).json()["citations"], [])
         ref["digest"] = "0"*64
