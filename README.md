@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#demo">Demo</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#local-api">API</a> ·
   <a href="#persistent-search">Database</a> ·
   <a href="#semantic-search-experiment">Semantic search</a> ·
   <a href="#chunking-experiment">Chunking</a> ·
@@ -23,6 +24,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.12-326e9b?logo=python&amp;logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/API-FastAPI-07776c" alt="FastAPI">
   <img src="https://img.shields.io/badge/PDF-PyMuPDF-147764" alt="PDF extraction with PyMuPDF">
   <img src="https://img.shields.io/badge/PostgreSQL_16-pgvector-336791?logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16 with pgvector">
   <img src="https://img.shields.io/badge/Qwen2.5-0.5B-6954ac" alt="Qwen2.5 0.5B">
@@ -49,7 +51,7 @@ Sources
 ```
 
 > [!NOTE]
-> **Phase 6 · Hybrid search** — BM25 and pgvector find candidates. A local cross-encoder helps rank them before the chatbot considers up to three passages. For comparisons, Qwen helps select sentences and Python quotes each source separately. This keeps the numbers and their page references together. Single-passage questions still get a generated answer.
+> **Phase 7 · Local API** — Try [search and chat over HTTP](#local-api). BM25 and pgvector find candidates. A local cross-encoder helps rank them before the chatbot considers up to three passages. For comparisons, Qwen helps select sentences and Python quotes each source separately. This keeps the numbers and their page references together. Single-passage questions still get a generated answer.
 
 ## Quick start
 
@@ -104,6 +106,39 @@ if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00
 Run the question from the [demo](#demo). Type `exit` to quit. If the model reports a smaller context window, the demo intentionally uses 1,024 tokens.
 
 </details>
+
+## Local API
+
+Complete both quick start steps first. Type `exit` in the terminal chatbot before starting FastAPI. The CLI and API share one database lock. Run a single worker.
+
+```powershell
+uv pip install -r requirements-api.txt
+.\.venv\Scripts\python.exe api.py
+```
+
+Open [interactive API docs](http://127.0.0.1:8000/docs) or use a second PowerShell window.
+
+```powershell
+$body = @{ question = "How many e-books can I borrow?" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/chat -ContentType application/json -Body $body | ConvertTo-Json -Depth 5
+```
+
+| Method | Route | Result |
+| --- | --- | --- |
+| GET | `/health` | Service status and retrieval mode |
+| GET | `/api/documents` | Sources, indexed pages, chunk counts and removal eligibility |
+| POST | `/api/documents` | Upload one PDF using multipart field `file` and refresh search |
+| GET | `/api/documents/{name}/pdf` | Original PDF. Append `#page=2` in a PDF viewer to jump to page 2. |
+| GET | `/api/documents/{name}/chunks` | Passages with page and chunk numbers |
+| DELETE | `/api/documents/{name}` | Delete an unchanged API upload and its index entries. The last document is protected. |
+| POST | `/api/search` | Up to three hybrid candidates and scores, without generation |
+| POST | `/api/chat` | Answer, status and numbered source excerpts |
+
+Both POST query routes take a JSON `question` of 1–1,500 characters. Chat returns `answered`, `comparison` or `insufficient_evidence`. Each request stands alone. If evidence is insufficient the citations list is empty.
+
+**Local development only.** This single-user API has no authentication. Keep it on loopback with trusted files. Browser access is restricted to localhost and 127.0.0.1 on ports 8000 and 5173. The API accepts text PDFs up to 10 MiB and 200 pages. Duplicate names are rejected. Uploads and removals update JSON, PostgreSQL and BM25 immediately. Avoid external file changes while the server is active. Stop it with Ctrl+C.
+
+For the full suite, install the API dependencies and models first. The integration tests use temporary databases and copies of the bundled PDFs.
 
 ## Evidence and citations
 
@@ -224,6 +259,8 @@ The processor writes JSON. The indexer syncs it to PostgreSQL, where the chatbot
 | Script | What to look for |
 | --- | --- |
 | [evidence.py](evidence.py) | Choose passages, budget tokens and bind answers to sources. |
+| [api.py](api.py) | FastAPI routes, typed requests and responses, and server lifecycle. |
+| [api_library.py](api_library.py) | Manage documents, refresh the index and return cited answers. |
 | [lexical.py](lexical.py) | Tokenize text and score BM25 postings. |
 | [hybrid.py](hybrid.py) | Fuse the two result lists and rerank candidates. |
 | [semantic.py](semantic.py) | Download the encoder, embed passages and rank by cosine similarity. |
@@ -253,8 +290,8 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 | Persist vectors and introduce indexed search with pgvector | Complete |
 | Combine passages and improve citations | Complete |
 | Evaluate hybrid search and reranking | Complete |
-| Build a FastAPI backend | **Next** |
-| Build a React workspace | Planned |
+| Build a FastAPI backend | Complete |
+| Build a React workspace | **Next** |
 | Implement and evaluate Verity, Chronos and Neuron | Planned |
 
 ## FAQ

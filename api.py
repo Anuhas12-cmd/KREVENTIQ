@@ -1,0 +1,166 @@
+"""KREVENTIQ HTTP interface. Run python api.py for local development."""
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from threading import Lock
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from filelock import Timeout
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from api_library import Library, MAX_BYTES
+from local_postgres import ROOT, database
+from process_documents import DOCUMENTS, OUTPUT
+
+
+class Question(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    question: str = Field(min_length=1, max_length=1500, examples=["How many e-books can I borrow?"])
+
+
+class Passage(BaseModel):
+    source: str
+    page: int
+    number: int
+    text: str
+
+
+class Match(Passage):
+    score: float
+
+
+class Citation(Passage):
+    id: int
+
+
+class Answer(BaseModel):
+    status: Literal["answered", "comparison", "insufficient_evidence"]
+    answer: str
+    citations: list[Citation]
+
+
+class Document(BaseModel):
+    source: str
+    indexed_pages: int
+    chunks: int
+    removable: bool
+
+
+def filename(name):
+    if (not name or len(name) > 180 or name.startswith((".", " "))
+            or not name.lower().endswith(".pdf") or Path(name).is_reserved()
+            or any(ord(c) < 32 or c in '<>:"/\\|?*' for c in name)):
+        raise HTTPException(400, "Use a plain PDF filename without a directory.")
+    return name
+
+
+def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
+    lock = Lock()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            with database(root) as db:
+                app.state.library = Library(db, folder, snapshot)
+                try:
+                    yield
+                finally:
+                    if app.state.library.model is not None:
+                        app.state.library.model.close()
+        except Timeout as exc:
+            raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
+
+    app = FastAPI(title="KREVENTIQ", version="0.7.0", lifespan=lifespan,
+                  description="Local PDF search and cited chat. Start with the sample question below.")
+    origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
+               for port in (5173, 8000)]
+    app.add_middleware(CORSMiddleware, allow_origins=origins,
+                       allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+    @app.middleware("http")
+    async def local_requests(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if origin and origin not in origins:
+            return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+        if request.method == "POST":
+            length = request.headers.get("content-length", "")
+            if not length.isdecimal():
+                return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+            if int(length) > MAX_BYTES + 65536:
+                return JSONResponse({"detail": "Request too large"}, status_code=413)
+        return await call_next(request)
+
+    @app.get("/", include_in_schema=False)
+    def home():
+        return RedirectResponse("/docs")
+
+    @app.get("/health", tags=["System"])
+    def health():
+        return {"status": "ready", "retrieval": "hybrid"}
+
+    @app.get("/api/documents", tags=["Documents"])
+    def documents() -> list[Document]:
+        with lock:
+            return app.state.library.documents()
+
+    @app.post("/api/documents", status_code=201, tags=["Documents"])
+    def upload(file: UploadFile) -> Document:
+        """Add one text-based PDF and update search immediately."""
+        name = filename(file.filename)
+        data = file.file.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise HTTPException(413, "PDF exceeds 10 MiB.")
+        if not data.startswith(b"%PDF-"):
+            raise HTTPException(422, "Expected a PDF.")
+        with lock:
+            app.state.library.change(name, data)
+            return next(d for d in app.state.library.documents() if d["source"] == name)
+
+    @app.get("/api/documents/{name}/chunks", tags=["Documents"])
+    def chunks(name: str) -> list[Passage]:
+        with lock:
+            return app.state.library.lookup(filename(name))
+
+    @app.get("/api/documents/{name}/pdf", tags=["Documents"],
+             responses={200: {"content": {"application/pdf": {}}}}, response_class=Response)
+    def pdf(name: str):
+        with lock:
+            app.state.library.lookup(filename(name))
+            path = folder / name
+            if not path.is_file() or path.is_symlink():
+                raise HTTPException(404, "Original PDF unavailable.")
+            return Response(path.read_bytes(), media_type="application/pdf",
+                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.delete("/api/documents/{name}", status_code=204, tags=["Documents"])
+    def remove(name: str):
+        """Remove a PDF previously uploaded through this API and its index entries."""
+        with lock:
+            app.state.library.change(filename(name))
+        return Response(status_code=204)
+
+    @app.post("/api/search", tags=["Retrieval"])
+    def search(body: Question) -> list[Match]:
+        """Rank passages without generating a response. Scores are not probabilities."""
+        with lock:
+            return [dict(score=s, **c) for s, c in app.state.library.search.rank(body.question)]
+
+    @app.post("/api/chat", tags=["Retrieval"])
+    def chat(body: Question) -> Answer:
+        """Ask a standalone question and get numbered citations when supported."""
+        with lock:
+            return app.state.library.ask(body.question)
+
+    return app
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)

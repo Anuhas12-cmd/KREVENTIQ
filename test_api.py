@@ -1,0 +1,85 @@
+"""Integration tests use copies of the fixtures and a temporary PostgreSQL cluster."""
+
+import json
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+import pymupdf
+
+from api import create_app
+from process_documents import DOCUMENTS, process_folder
+
+
+class ApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        base = Path(cls.temp.name)
+        cls.folder = base / "documents"
+        cls.folder.mkdir()
+        for name in ("moonleaf.pdf", "digital_guide.pdf"):
+            copyfile(DOCUMENTS / name, cls.folder / name)
+        cls.snapshot = base / "chunks.json"
+        cls.snapshot.write_text(json.dumps(process_folder(cls.folder)), encoding="utf-8")
+        cls.app = create_app(base / "db", cls.folder, cls.snapshot)
+        cls.client = cls.enterClassContext(TestClient(cls.app))
+        with pymupdf.open() as doc:
+            doc.new_page().insert_text((45, 60), "Equipment KRV-7292 requires a green adapter.")
+            cls.pdf = doc.tobytes()
+
+    def upload(self, name, data):
+        return self.client.post("/api/documents", files={"file": (name, data, "application/pdf")})
+
+    def test_docs_and_health(self):
+        self.assertEqual(self.client.get("/health").json()["status"], "ready")
+        self.assertEqual(self.client.get("/docs").status_code, 200)
+        self.assertIn("/api/chat", self.client.get("/openapi.json").json()["paths"])
+        docs = self.client.get("/api/documents").json()
+        self.assertEqual(sum(d["chunks"] for d in docs), 5)
+        self.assertEqual(self.client.delete("/api/documents/moonleaf.pdf").status_code, 403)
+
+    def test_chat(self):
+        result = self.client.post("/api/chat", json={"question": "Compare borrowing policies for physical books and e-books."}).json()
+        self.assertEqual(result["status"], "comparison")
+        self.assertEqual({c["source"] for c in result["citations"]}, {"moonleaf.pdf", "digital_guide.pdf"})
+        self.assertIn("3 e-books", result["answer"])
+        self.assertIn("5 books", result["answer"])
+        result = self.client.post("/api/chat", json={"question": "What are the parking fees?"}).json()
+        self.assertEqual(result["citations"], [])
+        self.assertEqual(result["status"], "insufficient_evidence")
+
+    def test_document_lifecycle(self):
+        path = "/api/documents/equipment.pdf"
+        q = {"question": "Adapter for KRV-7292?"}
+        result = self.upload("equipment.pdf", self.pdf)
+        self.assertEqual(result.status_code, 201, result.text)
+        self.assertTrue(result.json()["removable"])
+        self.assertEqual(self.upload("equipment.pdf", self.pdf).status_code, 409)
+        self.assertEqual(self.client.get(path + "/pdf").content, self.pdf)
+        self.assertEqual(self.client.get(path + "/chunks").json()[0]["page"], 1)
+        self.assertEqual(self.client.post("/api/search", json=q).json()[0]["source"], "equipment.pdf")
+        self.assertEqual(self.client.delete(path).status_code, 204)
+        self.assertFalse((self.folder / "equipment.pdf").exists())
+        self.assertEqual(self.client.post("/api/search", json=q).json(), [])
+        self.assertEqual(self.client.get(path + "/pdf").status_code, 404)
+        self.assertEqual(len(json.loads(self.snapshot.read_text())), 5)
+
+    def test_validation(self):
+        self.assertEqual(self.upload("bad.pdf", b"invalid").status_code, 422)
+        self.assertEqual(self.upload("../escape.pdf", self.pdf).status_code, 400)
+        self.assertEqual(self.client.post("/api/chat", json={"question": " "}).status_code, 422)
+        self.assertEqual(self.client.get("/api/documents", headers={"Origin":"https://example.com"}).status_code, 403)
+        self.assertEqual(self.client.get("/api/documents", headers={"Origin":"http://localhost:5173"}).headers["access-control-allow-origin"], "http://localhost:5173")
+
+    def test_failed_indexing(self):
+        initial = self.snapshot.read_bytes()
+        with patch("api_library.sync", side_effect=ValueError("simulated failure")):
+            with self.assertRaises(ValueError):
+                self.upload("failed.pdf", self.pdf)
+        self.assertFalse((self.folder / "failed.pdf").exists())
+        self.assertEqual(self.snapshot.read_bytes(), initial)

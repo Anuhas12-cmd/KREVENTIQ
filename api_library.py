@@ -1,0 +1,137 @@
+"""Shared retrieval state for the single-user local API."""
+
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pymupdf
+from fastapi import HTTPException
+from llama_cpp import Llama
+
+from evidence import choose, generate_draft, pack, supported_lines
+from hybrid import HybridSearch
+from lexical import BM25, keywords
+from process_documents import FOLDER, process_pdf
+from semantic import Encoder
+from vector_store import VectorSearch, sync
+
+MAX_BYTES = 10 * 1024 * 1024
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def parse_pdf(path):
+    try:
+        with pymupdf.open(path) as pdf:
+            if not pdf.is_pdf or pdf.needs_pass:
+                raise ValueError
+            if len(pdf) > 200:
+                raise HTTPException(413, "Limit uploads to 200 pages.")
+        chunks = process_pdf(path)
+    except (ValueError, RuntimeError, pymupdf.FileDataError, OSError) as exc:
+        raise HTTPException(422, "Provide a readable, unencrypted PDF.") from exc
+    if not chunks:
+        raise HTTPException(422, "No readable text. Scanned pages may need OCR.")
+    return chunks
+
+
+class Library:
+    def __init__(self, db, folder, snapshot):
+        self.db, self.folder, self.snapshot = db, folder, snapshot
+        self.encoder = Encoder()
+        if not db.execute("SELECT to_regclass('passages')").fetchone()[0]:
+            sync(db, json.loads(snapshot.read_text(encoding="utf-8")), self.encoder)
+        db.execute("CREATE TABLE IF NOT EXISTS api_uploads (source text PRIMARY KEY, digest text NOT NULL)")
+        dense = VectorSearch(db, self.encoder)
+        self.chunks = dense.passages()
+        self.search = HybridSearch(dense, self.chunks)
+        self.model = None
+
+    def documents(self):
+        managed = dict(self.db.execute("SELECT source,digest FROM api_uploads"))
+        pages = {}
+        for c in self.chunks:
+            pages.setdefault(c["source"], []).append(c["page"])
+        return [dict(source=name, indexed_pages=len(set(numbers)), chunks=len(numbers),
+                     removable=name in managed and len(pages) > 1)
+                for name, numbers in sorted(pages.items())]
+
+    def lookup(self, name):
+        rows = [c for c in self.chunks if c["source"] == name]
+        if not rows:
+            raise HTTPException(404, "Document not indexed.")
+        return rows
+
+    def change(self, name, data=None):
+        """Stage the PDF and JSON beside their destinations and roll back on errors."""
+        target = self.folder / name
+        original = self.snapshot.read_bytes()
+        def ordered(rows):
+            return sorted(rows, key=lambda c: (c["source"], c["page"], c["number"]))
+        if ordered(json.loads(original)) != ordered(self.chunks):
+            raise HTTPException(409, "JSON and database differ. Sync the index before editing.")
+        with TemporaryDirectory(dir=self.folder) as work:
+            staged = Path(work) / name
+            if data is not None:
+                if target.exists() or any(c["source"].casefold() == name.casefold() for c in self.chunks):
+                    raise HTTPException(409, "This name is already in use.")
+                staged.write_bytes(data)
+                rows = self.chunks + parse_pdf(staged)
+            else:
+                self.lookup(name)
+                saved = self.db.execute("SELECT digest FROM api_uploads WHERE source=%s", (name,)).fetchone()
+                if not saved:
+                    raise HTTPException(403, "Only API uploads can be removed.")
+                if target.is_symlink() or not target.is_file() or digest(target.read_bytes()) != saved[0]:
+                    raise HTTPException(409, "The file changed outside the API.")
+                rows = [c for c in self.chunks if c["source"] != name]
+                if not rows:
+                    raise HTTPException(409, "The index needs at least one document.")
+            rows = ordered(rows)
+            lexical = BM25(rows)
+            pending = Path(work) / "chunks.json"
+            pending.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
+            moved = replaced = False
+            try:
+                with self.db.transaction():
+                    sync(self.db, rows, self.encoder)
+                    if data is not None:
+                        self.db.execute("INSERT INTO api_uploads VALUES (%s,%s)", (name, digest(data)))
+                        staged.rename(target)
+                    else:
+                        self.db.execute("DELETE FROM api_uploads WHERE source=%s", (name,))
+                        target.rename(staged)
+                    moved = True
+                    pending.replace(self.snapshot)
+                    replaced = True
+            except Exception:
+                if moved:
+                    if data is None:
+                        staged.rename(target)
+                    else:
+                        target.rename(staged)
+                if replaced:
+                    self.snapshot.write_bytes(original)
+                raise
+            self.chunks = rows
+            self.search.bm25 = lexical
+            self.search.dense.count = len(rows)
+
+    def ask(self, question):
+        matches, reason = choose(question, self.search.rank(question), keywords)
+        if reason:
+            return dict(status="insufficient_evidence", answer=reason, citations=[])
+        if self.model is None:
+            self.model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
+        kept, tokens = pack(self.model, question, matches)
+        if len(kept) != len(matches):
+            raise HTTPException(422, "Question and evidence exceed the context window.")
+        lines = supported_lines(generate_draft(self.model, tokens), kept)
+        if not lines:
+            return dict(status="insufficient_evidence", answer="I could not verify an answer.", citations=[])
+        return dict(status="comparison" if len(lines) > 1 else "answered",
+                    answer="\n".join(f"[{i}] {line}" for i, line in enumerate(lines, 1)),
+                    citations=[dict(id=i, **c) for i, c in enumerate(kept, 1)])

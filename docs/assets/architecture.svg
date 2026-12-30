@@ -41,7 +41,7 @@
   <rect x="527" y="240" width="292" height="38" rx="19" fill="#302b2b"/>
   <text x="673" y="266" style="fill:#ffda8d;font-size:18px">Index in PostgreSQL</text>
   <text x="34" y="326" class="lane lilac">02   LOCAL CHAT</text>
-  <text x="1046" y="326" class="file">pdf_chat.py</text>
+  <text x="1046" y="326" class="file">pdf_chat.py / api.py</text>
   <g fill="#201f40" stroke="#514c80" stroke-width="1.5">
     <rect x="34" y="354" width="214" height="136" rx="14"/>
     <rect x="300" y="354" width="214" height="136" rx="14"/>
@@ -55,7 +55,7 @@
     <rect x="927" y="377" width="24" height="24" rx="4"/>
     <path d="M934 371V377M944 371V377M934 401V407M944 401V407M921 384H927M921 394H927M951 384H957M951 394H957"/>
   </g>
-  <text x="141" y="437">Question</text><text x="141" y="465" class="sub">Terminal input</text>
+  <text x="141" y="437">Question</text><text x="141" y="465" class="sub">CLI or FastAPI</text>
   <text x="407" y="437">Hybrid search</text><text x="407" y="465" class="sub">pgvector + BM25</text>
   <text x="673" y="437">Rerank + select</text><text x="673" y="465" class="sub">Up to 3 passages</text>
   <text x="939" y="437">Qwen2.5 0.5B</text><text x="939" y="465" class="sub">Cited response</text>
