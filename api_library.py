@@ -11,6 +11,7 @@ from llama_cpp import Llama
 
 from evidence import choose, comparison_preview, generate_draft, pack, stream_draft, supported_lines
 from hybrid import HybridSearch
+from intelligence import Index
 from lexical import BM25, keywords
 from process_documents import FOLDER, process_pdf
 from semantic import Encoder
@@ -47,6 +48,7 @@ class Library:
         db.execute("CREATE TABLE IF NOT EXISTS api_uploads (source text PRIMARY KEY, digest text NOT NULL)")
         dense = VectorSearch(db, self.encoder)
         self.chunks = dense.passages()
+        self.intelligence = Index(self.chunks)
         self.search = HybridSearch(dense, self.chunks)
         self.model = None
 
@@ -92,6 +94,7 @@ class Library:
                     raise HTTPException(409, "The index needs at least one document.")
             rows = ordered(rows)
             lexical = BM25(rows)
+            intelligence = Index(rows)
             pending = Path(work) / "chunks.json"
             pending.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
             moved = replaced = False
@@ -117,6 +120,7 @@ class Library:
                     self.snapshot.write_bytes(original)
                 raise
             self.chunks = rows
+            self.intelligence = intelligence
             self.search.bm25 = lexical
             self.search.dense.count = len(rows)
 

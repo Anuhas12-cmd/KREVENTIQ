@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import date
 import json
 import logging
 from pathlib import Path
@@ -34,6 +35,29 @@ class Passage(BaseModel):
 
 class Match(Passage):
     score: float
+
+
+class AnalysisRequest(Question):
+    mode: Literal["verity", "chronos", "neuron"]
+    as_of: date | None = None
+    version: int | None = Field(default=None, ge=0)
+
+
+class Finding(BaseModel):
+    label: str
+    value: str
+    passage: Passage
+    effective: date | None = None
+    expires: date | None = None
+    version: int | None = None
+    selected: bool | None = None
+    header: Passage | None = None
+
+
+class Analysis(BaseModel):
+    status: Literal["unknown", "agreement", "conflict", "distinct", "revision", "historical", "connected"]
+    summary: str
+    items: list[Finding]
 
 
 class Citation(Passage):
@@ -78,7 +102,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         except Timeout as exc:
             raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
 
-    app = FastAPI(title="KREVENTIQ", version="0.7.0", lifespan=lifespan,
+    app = FastAPI(title="KREVENTIQ", version="0.9.0", lifespan=lifespan,
                   description="Local PDF search and cited chat. Start with the sample question below.")
     origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
                for port in (5173, 8000)]
@@ -153,6 +177,17 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         """Rank passages without generating a response. Scores are not probabilities."""
         with lock:
             return [dict(score=s, **c) for s, c in app.state.library.search.rank(body.question)]
+
+    @app.post("/api/analyze", tags=["Intelligence"], response_model_exclude_none=True)
+    def analyze(body: AnalysisRequest) -> Analysis:
+        """Compare scoped claims, look up a revision or follow a cited relationship path."""
+        if body.mode != "chronos" and (body.as_of or body.version is not None):
+            raise HTTPException(422, "Date and version filters belong to Chronos.")
+        with lock:
+            library = app.state.library
+            ranked = library.search.rank(body.question)
+            return Analysis.model_validate(library.intelligence.analyze(
+                body.mode, body.question, ranked, body.as_of, body.version))
 
     @app.post("/api/chat", tags=["Retrieval"])
     def chat(body: Question) -> Answer:

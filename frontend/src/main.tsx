@@ -33,6 +33,7 @@ import "./index.css";
 
 import { createDraft, type Draft } from "./lib/draft";
 import Aurora from "./Aurora";
+import { ToolPicker, toolFor } from "./Intelligence";
 const Message = memo(ResponseView);
 const storageKey = "kreventiq.history.v1";
 function history() {
@@ -64,6 +65,9 @@ function App() {
   const [chunks, setChunks] = useState<Passage[]>([]);
   const [source, inspect] = useState<Passage>();
   const [mode, setMode] = useState<Mode>("chat");
+  const [asOf, setAsOf] = useState("");
+  const [version, setVersion] = useState("");
+  const tool = toolFor(mode);
   const [hasDraft, setHasDraft] = useState(false);
   const [pending, setPending] = useState<
     Turn & { draft: Draft; controller: AbortController }
@@ -85,13 +89,16 @@ function App() {
   const thread = threads.find((t) => t.id === active);
   const home = !library && !thread && !busy;
   const samples = docs?.some((d) => d.source === "moonleaf.pdf");
-  const prompts = samples
-    ? ([
-        [Clock3, "Library hours", "What are the library hours?"],
-        [BookOpen, "Borrowing limits", "How many books can I borrow?"],
-        [Layers, "Study rooms", "How long can I reserve study rooms?"],
-      ] as const)
-    : [];
+  const prompts =
+    samples && tool
+      ? [[tool.icon, tool.prompt, tool.sample] as const]
+      : samples
+        ? ([
+            [Clock3, "Library hours", "What are the library hours?"],
+            [BookOpen, "Borrowing limits", "How many books can I borrow?"],
+            [Layers, "Study rooms", "How long can I reserve study rooms?"],
+          ] as const)
+        : [];
 
   async function run(label: string, action: () => Promise<void>) {
     if (busy) return;
@@ -169,6 +176,10 @@ function App() {
     }
   }
   function navigate(id = "", files = false) {
+    const last = threads.find((t) => t.id === id)?.turns.at(-1);
+    setMode(last?.mode ?? "chat");
+    setAsOf(last?.filters?.as_of ?? "");
+    setVersion(last?.filters?.version?.toString() ?? "");
     setLatest(undefined);
     select(id);
     showLibrary(files);
@@ -182,18 +193,32 @@ function App() {
   function send() {
     const question = input.current?.value.trim();
     if (!question || busy) return;
+    if (mode === "chronos" && !asOf) {
+      fail("Choose an effective date for Chronos.");
+      return;
+    }
+    const filters =
+      mode === "chronos"
+        ? { as_of: asOf, version: version ? Number(version) : undefined }
+        : undefined;
     if (home) origin.current = composer.current?.getBoundingClientRect().top;
     setLatest(undefined);
     const controller = new AbortController();
     const draft = createDraft();
-    setPending({ question, mode, controller, draft });
+    setPending({ question, mode, controller, draft, filters });
     edit("");
     void run(
       mode === "chat" ? "Checking your documents…" : "Finding passages…",
       async () => {
         let turn: Turn;
         try {
-          turn = await api.ask(question, mode, controller.signal, draft.append);
+          turn = await api.ask(
+            question,
+            mode,
+            controller.signal,
+            draft.append,
+            filters,
+          );
           if (controller.signal.aborted) {
             edit(question);
             return;
@@ -466,7 +491,8 @@ function App() {
               />
               <h1>What would you like to explore?</h1>
               <p className="subtitle">
-                Ask a question or find a passage across your documents.
+                {tool?.help ??
+                  "Ask a question or find a passage across your documents."}
               </p>
             </>
           )}
@@ -494,9 +520,14 @@ function App() {
                   maxLength={1500}
                   disabled={!!busy}
                   placeholder={
-                    mode === "chat"
+                    (tool
+                      ? home
+                        ? tool.sample
+                        : `Ask ${tool.name} another question…`
+                      : undefined) ??
+                    (mode === "chat"
                       ? "Ask KREVENTIQ anything…"
-                      : "Search for a passage…"
+                      : "Search for a passage…")
                   }
                   onChange={(e) => setHasDraft(Boolean(e.target.value.trim()))}
                   onKeyDown={(e) => {
@@ -510,7 +541,33 @@ function App() {
                     }
                   }}
                 />
-                <div className="flex items-center gap-2">
+                {mode === "chronos" && (
+                  <div className="date-filters">
+                    <label>
+                      As of{" "}
+                      <input
+                        type="date"
+                        value={asOf}
+                        disabled={!!busy}
+                        onChange={(e) => setAsOf(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Version{" "}
+                      <input
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="Any"
+                        value={version}
+                        disabled={!!busy}
+                        onChange={(e) =>
+                          setVersion(e.target.value.replace(/\D/g, ""))
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+                <div className="compose-actions flex items-center gap-2">
                   <button
                     title="Upload PDF to library"
                     disabled={!!busy}
@@ -520,19 +577,28 @@ function App() {
                   </button>
                   <div className="modes">
                     <button
+                      aria-label="Chat"
+                      disabled={!!busy}
                       aria-pressed={mode === "chat"}
                       onClick={() => setMode("chat")}
                     >
                       <MessageSquare />
-                      Chat
+                      <span>Chat</span>
                     </button>
                     <button
+                      aria-label="Search"
+                      disabled={!!busy}
                       aria-pressed={mode === "search"}
                       onClick={() => setMode("search")}
                     >
                       <Search />
-                      Search
+                      <span>Search</span>
                     </button>
+                    <ToolPicker
+                      mode={mode}
+                      setMode={setMode}
+                      disabled={!!busy}
+                    />
                   </div>
                   <button
                     title={pending ? "Stop generating" : "Send"}

@@ -1,4 +1,5 @@
 import type { Draft } from "./lib/draft";
+import { Findings, toolFor } from "./Intelligence";
 import {
   useSyncExternalStore,
   useLayoutEffect,
@@ -105,20 +106,28 @@ export function ResponseView({
   streamed: boolean;
   inspect: (p: Passage) => void;
 }) {
-  const { answer, results } = turn;
+  const { answer, results, analysis, filters } = turn;
+  const tool = toolFor(turn.mode);
   return (
     <article
       className={fresh ? (streamed ? "fresh streamed" : "fresh") : undefined}
     >
       <p className="question">{turn.question}</p>
-      {!answer && !results ? (
+      {!answer && !results && !analysis ? (
         draft && <LiveDraft draft={draft} mode={turn.mode} />
       ) : (
         <div className="reply" aria-live={fresh ? "polite" : "off"}>
           <h3 className="flex gap-2 items-center mb-3">
             <img src="/mark.svg" width="20" alt="" />
-            {answer ? "KREVENTIQ" : "Search results"}
+            {tool?.name ?? (answer ? "KREVENTIQ" : "Search results")}
+            {filters?.as_of && (
+              <small>
+                {filters.as_of}
+                {filters.version != null ? " · v" + filters.version : ""}
+              </small>
+            )}
           </h3>
+          {analysis && <Findings data={analysis} inspect={inspect} />}
           {answer && (
             <>
               {answer.status === "insufficient_evidence" && (
@@ -189,7 +198,8 @@ function LiveDraft({ draft, mode }: { draft: Draft; mode: Turn["mode"] }) {
           <i />
         </span>
         <span>
-          KREVENTIQ is {mode === "chat" ? "focusing" : "searching"}
+          KREVENTIQ is{" "}
+          {toolFor(mode)?.verb ?? (mode === "chat" ? "focusing" : "searching")}
           <span aria-hidden="true" className="beats">
             <i>.</i>
             <i>.</i>

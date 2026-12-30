@@ -16,12 +16,37 @@ export type Answer = {
   status: "answered" | "comparison" | "insufficient_evidence";
   citations: (Passage & { id: number })[];
 };
-export type Mode = "chat" | "search";
+export type Tool = "verity" | "chronos" | "neuron";
+export type Mode = "chat" | "search" | Tool;
+export type Analysis = {
+  status:
+    | "unknown"
+    | "agreement"
+    | "conflict"
+    | "distinct"
+    | "revision"
+    | "historical"
+    | "connected";
+  summary: string;
+  items: {
+    label: string;
+    value: string;
+    passage: Passage;
+    effective?: string;
+    expires?: string;
+    version?: number;
+    selected?: boolean;
+    header?: Passage;
+  }[];
+};
+export type Filters = { as_of?: string; version?: number };
 export type Turn = {
   question: string;
   mode: Mode;
   answer?: Answer;
   results?: Passage[];
+  analysis?: Analysis;
+  filters?: Filters;
 };
 export type Thread = { id: string; turns: Turn[] };
 
@@ -98,6 +123,7 @@ export const api = {
     mode: Mode,
     signal: AbortSignal,
     append: (word: string) => void,
+    filters?: Filters,
   ): Promise<Turn> => {
     const init = {
       signal,
@@ -105,6 +131,13 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question }),
     };
+    if (mode !== "chat" && mode !== "search") {
+      const analysis = await request<Analysis>("/analyze", {
+        ...init,
+        body: JSON.stringify({ question, mode, ...filters }),
+      });
+      return { question, mode, analysis, filters };
+    }
     return mode === "chat"
       ? { question, mode, answer: await streamAnswer(init, append) }
       : { question, mode, results: await request<Passage[]>("/search", init) };

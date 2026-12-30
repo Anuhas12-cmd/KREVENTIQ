@@ -120,3 +120,35 @@ class ApiTests(unittest.TestCase):
                 self.upload("failed.pdf", self.pdf)
         self.assertFalse((self.folder / "failed.pdf").exists())
         self.assertEqual(self.snapshot.read_bytes(), initial)
+
+    def test_intelligence(self):
+        def query(mode, question, **filters):
+            res = self.client.post("/api/analyze", json=dict(mode=mode, question=question, **filters))
+            self.assertEqual(res.status_code, 200)
+            return res.json()
+
+        limits = query("verity", "Do the limits of five and three conflict?")
+        self.assertEqual(limits["status"], "distinct")
+        self.assertEqual({row["value"] for row in limits["items"]}, {"5 books", "3 e-books"})
+        path = query("neuron", "How does a member get an e-book when all copies are on loan?")
+        self.assertEqual(len(path["items"]), 4)
+        self.assertIn("48 hours", path["summary"])
+        self.assertEqual({i["passage"]["number"] for i in path["items"]}, {1, 2})
+
+        def past(day):
+            return query("chronos", "What was the book limit?", as_of=day)
+
+        self.assertEqual(past("2024-01-01")["status"], "unknown")
+        files = sorted((Path(__file__).parent / "docs/samples").glob("moonleaf-policy-v*.pdf"))
+        self.assertEqual(len(files), 2)
+        try:
+            for pdf in files:
+                self.assertEqual(self.upload(pdf.name, pdf.read_bytes()).status_code, 201)
+            self.assertIn("4 books", past("2024-03-01")["summary"])
+            self.assertIn("7 books", past("2025-03-01")["summary"])
+        finally:
+            for pdf in files:
+                self.client.delete("/api/documents/" + pdf.name)
+        self.assertEqual(past("2025-03-01")["status"], "unknown")
+        invalid = dict(mode="chronos", question="Book limit", as_of="2024-02-31")
+        self.assertEqual(self.client.post("/api/analyze", json=invalid).status_code, 422)
