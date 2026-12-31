@@ -52,4 +52,93 @@ test("ratings survive reloads and distinguish repeated questions", async ({
   await expect(page.locator(".feedback-summary")).toContainText(
     "Needs review 1",
   );
+  const queue = page.getByRole("region", { name: "Review queue" });
+  await expect(queue.getByText("Pending 1")).toBeVisible();
+  await queue.getByRole("button", { name: /Turn 1/ }).click();
+  await expect(page.locator("article").first()).toBeFocused();
+  await expect(review.first()).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Insights" }).click();
+  await queue.getByText("Mark reviewed").click();
+  await expect(queue.getByText("Pending 0")).toBeVisible();
+  await expect(page.locator(".feedback-summary")).toContainText(
+    "Needs review 1",
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Insights" }).click();
+  await queue.getByText("Reviewed 1").click();
+  await queue.getByText("Reopen").click();
+  await queue.getByText("Pending 1").click();
+  await queue.getByText("Mark reviewed").click();
+  await queue.getByText("Reviewed 1").click();
+  await queue.getByRole("button", { name: /Turn 1/ }).click();
+  await useful.first().click();
+  await expect(useful.first()).toHaveAttribute("aria-pressed", "true");
+  await review.first().click();
+  await expect(review.first()).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Insights" }).click();
+  await expect(queue.getByText("Pending 1")).toBeVisible();
+});
+
+test("mobile queue searches local evidence and skips missing history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const id = "83a09713-4275-4998-b3d8-b1ed776ed676";
+  await page.addInitScript((id) => {
+    localStorage.setItem(
+      "kreventiq.history.v1",
+      JSON.stringify([
+        {
+          id,
+          turns: Array.from({ length: 7 }, (_, i) => ({
+            question: "Question " + i,
+            mode: "chat",
+            answer: {
+              answer: "Excerpt " + i,
+              status: "answered",
+              citations:
+                i === 1
+                  ? [
+                      {
+                        source: "long".repeat(50) + ".pdf",
+                        id: 1,
+                        page: 1,
+                        number: 1,
+                        text: "test",
+                      },
+                    ]
+                  : [],
+            },
+          })),
+        },
+      ]),
+    );
+  }, id);
+  await page.route("**/api/feedback", (route) =>
+    route.fulfill({
+      json: Object.fromEntries(
+        Array.from({ length: 8 }, (_, i) => [id + ":" + i, "review"]),
+      ),
+    }),
+  );
+  await page.goto("/");
+  await page.getByTitle("Open sidebar").click();
+  await page.getByRole("button", { name: "Insights" }).click();
+  const queue = page.getByRole("region", { name: "Review queue" });
+  await expect(queue.getByText("Pending 7")).toBeVisible();
+  await expect(queue.locator(".review-link")).toHaveCount(5);
+  await queue.getByText("Show more").click();
+  await expect(queue.locator(".review-link")).toHaveCount(7);
+  const search = queue.getByRole("searchbox");
+  await search.fill("unknown");
+  await expect(queue.getByText("No matching answers.")).toBeVisible();
+  await search.fill("PDF");
+  await expect(queue.locator(".review-link")).toHaveCount(1);
+  expect(await queue.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(
+    true,
+  );
+  await search.fill("excerpt 1");
+  await queue.getByText("Question 1", { exact: true }).click();
+  await expect(page.locator("article").nth(1)).toBeFocused();
+  await expect(page.locator("article").nth(1)).toBeInViewport();
 });

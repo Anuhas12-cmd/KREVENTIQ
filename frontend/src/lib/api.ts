@@ -43,6 +43,7 @@ export type Analysis = {
 };
 export type Filters = { as_of?: string; version?: number };
 export type Turn = {
+  reviewed?: boolean;
   sources?: string[];
   question: string;
   mode: Mode;

@@ -174,6 +174,7 @@ function App() {
   const upload = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const reviewTarget = useRef<number | null>(null);
   const thread = threads.find((t) => t.id === active);
   const previous =
     thread?.turns.at(-1)?.mode === "chat"
@@ -226,17 +227,46 @@ function App() {
     fail("");
   }
   const [feedback, setFeedback] = useState<Record<string, Rating>>({});
-  useEffect(() => {
-    api
-      .ratings()
-      .then((saved) => setFeedback((current) => ({ ...saved, ...current })))
-      .catch(() => fail("Could not load saved answer ratings."));
+  const feedbackVersion = useRef(0);
+  const loadSequence = useRef(0);
+  const loadFeedback = useCallback(async () => {
+    const request = ++loadSequence.current;
+    const version = feedbackVersion.current;
+    const saved = await api.ratings();
+    if (request !== loadSequence.current) return;
+    if (version === feedbackVersion.current) setFeedback(saved);
+    else setFeedback((current) => ({ ...saved, ...current }));
   }, []);
+  useEffect(() => {
+    loadFeedback().catch(() => fail("Could not load saved answer ratings."));
+  }, [loadFeedback]);
   const rate = useCallback(async (answer_id: string, rating: Rating) => {
     await api.feedback({ answer_id, rating });
+    feedbackVersion.current++;
     setFeedback((current) => ({ ...current, [answer_id]: rating }));
   }, []);
-  const home = !library && !thread && !busy;
+  // Reflagging a previously corrected answer starts a new review.
+  useEffect(() => {
+    if (
+      !threads.some((t) =>
+        t.turns.some(
+          (turn, i) => turn.reviewed && feedback[t.id + ":" + i] === "useful",
+        ),
+      )
+    )
+      return;
+    persist(
+      threads.map((t) => ({
+        ...t,
+        turns: t.turns.map((turn, i) =>
+          turn.reviewed && feedback[t.id + ":" + i] === "useful"
+            ? { ...turn, reviewed: false }
+            : turn,
+        ),
+      })),
+    );
+  }, [feedback, threads]);
+  const home = !insights && !library && !thread && !busy;
   const samples =
     docs?.some((d) => d.source === "moonleaf.pdf") &&
     (!sources || sources.includes("moonleaf.pdf"));
@@ -295,6 +325,22 @@ function App() {
   useLayoutEffect(() => {
     const list = scroll.current;
     if (!list || library) return;
+    if (reviewTarget.current !== null) {
+      const target =
+        list.querySelectorAll<HTMLElement>("article")[reviewTarget.current];
+      reviewTarget.current = null;
+      if (target) {
+        target.tabIndex = -1;
+        target.addEventListener(
+          "blur",
+          () => target.removeAttribute("tabindex"),
+          { once: true },
+        );
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "start" });
+        return;
+      }
+    }
     const current = list.querySelector<HTMLElement>("article:last-child");
     // Keep the beginning of a long reply readable instead of jumping to its end.
     if (latest && streamed.current === latest) {
@@ -315,7 +361,7 @@ function App() {
         behavior: reduced ? "instant" : "smooth",
       });
     } else list.scrollTop = list.scrollHeight;
-  }, [thread, pending, library, latest]);
+  }, [active, pending, library, latest]);
   function persist(next: Thread[]) {
     save(next);
     try {
@@ -601,7 +647,31 @@ function App() {
           }}
         />
         {insights ? (
-          <Insights close={() => showInsights(false)} />
+          <Insights
+            threads={threads}
+            feedback={feedback}
+            loadFeedback={loadFeedback}
+            openAnswer={(id, index) => {
+              reviewTarget.current = index;
+              navigate(id);
+            }}
+            toggleReview={(id, index) =>
+              persist(
+                threads.map((t) =>
+                  t.id !== id
+                    ? t
+                    : {
+                        ...t,
+                        turns: t.turns.map((turn, i) =>
+                          i === index
+                            ? { ...turn, reviewed: !turn.reviewed }
+                            : turn,
+                        ),
+                      },
+                ),
+              )
+            }
+          />
         ) : library ? (
           <section className="library wrap overflow-auto">
             <div className="flex justify-between gap-2 flex-wrap items-center">
