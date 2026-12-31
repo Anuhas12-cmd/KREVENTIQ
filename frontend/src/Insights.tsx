@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { checkCitations, type Check } from "./lib/citations";
+import { AnswerComparison } from "./AnswerComparison";
 import {
   api,
   type Evaluation,
@@ -145,6 +146,7 @@ function ReviewQueue({
   const [checks, setChecks] = useState<Map<Passage, Check>>();
   const [checking, setChecking] = useState(false);
   const [issuesOnly, setIssuesOnly] = useState(false);
+  const [selected, setSelected] = useState<string>();
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const items = threads.flatMap(({ id, turns }) =>
@@ -157,6 +159,7 @@ function ReviewQueue({
             index,
             question: turn.question,
             answer: turn.answer,
+            sources: turn.sources,
             reviewed: !!turn.reviewed,
           },
         ];
@@ -164,6 +167,9 @@ function ReviewQueue({
       .reverse(),
   );
   const pending = items.filter((item) => !item.reviewed).length;
+  const comparison = items.find(
+    (item) => item.id + ":" + item.index === selected,
+  );
   const citations = items.flatMap((item) => item.answer.citations);
   const matched = citations.filter(
     (c) => checks?.get(c)?.status === "Matched",
@@ -292,6 +298,13 @@ function ReviewQueue({
             </strong>
             <span>{answer.answer}</span>
           </button>
+          <button
+            className="pill"
+            aria-haspopup="dialog"
+            onClick={() => setSelected(id + ":" + index)}
+          >
+            Compare answers
+          </button>
           <button className="pill" onClick={() => toggleReview(id, index)}>
             {done ? "Reopen" : "Mark reviewed"}
           </button>
@@ -314,6 +327,13 @@ function ReviewQueue({
           )}
         </div>
       ))}
+      {comparison && (
+        <AnswerComparison
+          saved={comparison}
+          inspect={inspect}
+          close={() => setSelected(undefined)}
+        />
+      )}
       {limit < matches.length && (
         <button className="pill" onClick={() => setLimit(limit + 5)}>
           Show more

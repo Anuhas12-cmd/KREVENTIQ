@@ -1356,3 +1356,62 @@ article[tabindex="-1"]:focus {
   outline-offset: 6px;
   border-radius: 12px;
 }
+
+dialog.answer-comparison {
+  margin: auto;
+  width: min(940px, 94vw);
+  height: auto;
+  max-height: 92dvh;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 20px 60px #0008;
+}
+.answer-comparison section {
+  padding: clamp(14px, 3vw, 26px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.answer-comparison h2 {
+  font-size: 20px;
+}
+.answer-comparison section > p:not([role]),
+.answer-comparison section > small {
+  color: var(--secondary);
+}
+.answer-comparison section > .comparison-summary {
+  color: var(--primary);
+}
+.answer-comparison .pill:has(svg) {
+  color: var(--primary);
+}
+.answer-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.answer-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+}
+.answer-card:last-child {
+  border-color: #62dfcf45;
+}
+.answer-card p {
+  margin: 12px 0;
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.answer-card .pill {
+  max-width: 100%;
+  text-align: left;
+  margin: 4px 4px 0 0;
+}
+@media (max-width: 680px) {
+  .answer-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
