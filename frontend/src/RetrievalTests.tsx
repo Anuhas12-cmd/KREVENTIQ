@@ -8,17 +8,17 @@ import {
 import { FlaskConical, Plus, Play, Square, X } from "lucide-react";
 import { api, type Passage } from "./lib/api";
 
-type Result = {
-  status: "Pass" | "Miss" | "Error";
-  rank?: number;
-  message?: string;
-  time: string;
-};
-type Case = {
+import {
+  evaluate,
+  parseSuite,
+  serializeSuite,
+  summarize,
+  testKey,
+  type Result,
+  type Expectation,
+} from "./lib/retrievalSuite";
+type Case = Expectation & {
   id: string;
-  question: string;
-  source?: string;
-  page?: number;
   result?: Result;
   previous?: Result;
 };
@@ -32,19 +32,6 @@ function load(): Case[] {
   } catch {
     return [];
   }
-}
-
-function evaluate(test: Case, rows: Passage[]): Result {
-  const rank =
-    rows.findIndex(
-      (p) => p.source === test.source && (!test.page || test.page === p.page),
-    ) + 1;
-  const pass = test.source ? rank > 0 : rows.length === 0;
-  return {
-    status: pass ? "Pass" : "Miss",
-    rank: rank || undefined,
-    time: new Date().toISOString(),
-  };
 }
 
 function label(result: Result) {
@@ -66,6 +53,49 @@ export const RetrievalTests = forwardRef<
   const [warning, setWarning] = useState("");
   const [removing, setRemoving] = useState("");
   const [duplicate, setDuplicate] = useState(false);
+  const [imported, setImported] = useState<Expectation[]>([]);
+  const [message, setMessage] = useState("");
+  const [fileError, setFileError] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const reading = useRef(0);
+  const keys = new Set(tests.map(testKey));
+  const additions = imported.filter((t) => !keys.has(testKey(t)));
+  async function readSuite(input: File) {
+    const request = ++reading.current;
+    setMessage("");
+    setFileError("");
+    setImported([]);
+    try {
+      const parsed = parseSuite(await input.text());
+      if (request !== reading.current) return;
+      setImported(parsed);
+    } catch (err) {
+      if (request === reading.current)
+        setFileError(
+          err instanceof Error ? err.message : "Could not read tests.",
+        );
+    }
+  }
+  function merge() {
+    persist([
+      ...tests,
+      ...additions.map((t) => ({ ...t, id: crypto.randomUUID() })),
+    ]);
+    setMessage(
+      "Added " + additions.length + " tests. Existing scores were preserved.",
+    );
+    setImported([]);
+  }
+  function download() {
+    const url = URL.createObjectURL(
+      new Blob([serializeSuite(tests)], { type: "application/json" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "kreventiq-tests.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   const running = !!progress;
   useEffect(() => () => task.current?.abort(), []);
   const editingId = editing?.id;
@@ -120,10 +150,7 @@ export const RetrievalTests = forwardRef<
       source: editing.source,
       page: editing.page,
     };
-    const same = (t: Case) =>
-      t.question === item.question &&
-      t.source === item.source &&
-      t.page === item.page;
+    const same = (t: Case) => testKey(t) === testKey(item);
     if (tests.some((t) => t.id !== item.id && same(t))) {
       setDuplicate(true);
       return;
@@ -159,8 +186,8 @@ export const RetrievalTests = forwardRef<
           );
           if (!response.results)
             throw new Error("Search returned no result list.");
+          result = evaluate(test, response.results);
           rows = response.results.slice(0, 3);
-          result = evaluate(test, rows);
         } catch (error) {
           result = {
             status: "Error",
@@ -180,9 +207,9 @@ export const RetrievalTests = forwardRef<
       setProgress("");
     }
   }
-  const counts = (status: Result["status"]) =>
-    tests.filter((t) => t.result?.status === status).length;
-  const pending = tests.filter((t) => !t.result).length;
+  const stats = summarize(tests);
+  const percent = (value: number | null) =>
+    value === null ? "—" : Math.round(value * 100) + "%";
   return (
     <section
       className="benchmark retrieval-tests"
@@ -214,21 +241,97 @@ export const RetrievalTests = forwardRef<
             Run tests
           </button>
         )}
+        <input
+          ref={file}
+          hidden
+          type="file"
+          accept=".json,application/json"
+          aria-label="Test suite file"
+          onChange={(e) => {
+            const chosen = e.target.files?.[0];
+            e.target.value = "";
+            if (chosen) void readSuite(chosen);
+          }}
+        />
+        <button
+          className="pill"
+          disabled={running}
+          onClick={() => file.current?.click()}
+        >
+          Import tests
+        </button>
+        <button
+          className="pill"
+          disabled={!tests.length || running}
+          onClick={download}
+        >
+          Export tests
+        </button>
         <small aria-live="polite">
           {progress ||
             (tests.length
               ? "Latest results · " +
-                counts("Pass") +
+                stats.passed +
                 " passed · " +
-                counts("Miss") +
+                stats.missed +
                 " missed · " +
-                counts("Error") +
+                stats.errors +
                 " errors · " +
-                pending +
+                stats.untested +
                 " untested"
               : "Start with a question or use Create test in the review queue.")}
         </small>
       </div>
+      {!!imported.length && (
+        <div className="suite-preview">
+          <strong>
+            {additions.length} new · {imported.length - additions.length}{" "}
+            already saved
+          </strong>
+          <small>
+            Only questions and expectations will be added. Run tests separately.
+          </small>
+          {additions.slice(0, 3).map((t) => (
+            <div key={testKey(t)}>
+              {t.question} → {t.source ?? "No passages"}
+              {t.page ? " · p. " + t.page : ""}
+            </div>
+          ))}
+          {additions.length > 3 && (
+            <small>And {additions.length - 3} more</small>
+          )}
+          <div className="test-actions">
+            <button
+              className="pill"
+              disabled={running || !additions.length}
+              onClick={merge}
+            >
+              Add to suite
+            </button>
+            <button onClick={() => setImported([])}>Cancel import</button>
+          </div>
+        </div>
+      )}
+      {message && <small aria-live="polite">{message}</small>}
+      {fileError && <p role="alert">{fileError}</p>}
+      {stats.passed + stats.missed > 0 && (
+        <div className="suite-stats">
+          <span>
+            Hit rate @3 <strong>{percent(stats.hitAt3)}</strong>
+          </span>
+          <span>
+            MRR @3 <strong>{stats.mrrAt3?.toFixed(3) ?? "—"}</strong>
+          </span>
+          <span>
+            No-result accuracy{" "}
+            <strong>{percent(stats.noResultAccuracy)}</strong>
+          </span>
+          <small>
+            Hit rate counts expected sources in the top three. MRR rewards
+            higher ranks. Errors and untested cases are excluded.
+          </small>
+        </div>
+      )}
       {warning && <p role="alert">{warning}</p>}
       {tests.map((test) => (
         <div className="test-row" key={test.id}>

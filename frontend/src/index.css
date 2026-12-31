@@ -1504,3 +1504,32 @@ dialog.test-editor {
   background: var(--primary);
   font-weight: 600;
 }
+
+.suite-preview,
+.suite-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  align-items: center;
+  border-radius: 14px;
+  background: var(--background);
+  margin-top: 14px;
+  padding: 14px;
+  font-size: 13px;
+}
+.suite-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.suite-stats span {
+  color: var(--secondary);
+}
+.suite-stats strong {
+  color: var(--primary);
+  margin-left: 5px;
+  font-weight: 600;
+}
+.suite-stats small {
+  flex-basis: 100%;
+}
