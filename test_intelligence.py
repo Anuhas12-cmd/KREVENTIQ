@@ -15,7 +15,28 @@ OLD = "Version 1 Effective: 2024-01-01. Members may borrow 4 books."
 NEW = "Version 2 Effective: 2025-01-01. Members may borrow 7 books."
 
 
+class BenchmarkTests(unittest.TestCase):
+    def test_correct_status_cannot_hide_wrong_citations_or_reversed_path(self):
+        from tool_benchmark import CASES, grade
+
+        case = next(c for c in CASES if c.status == "connected")
+        rows = [dict(passage=dict(source=s, page=p, number=n), value=v)
+                for s, p, n, v, _ in case.evidence]
+        answer = dict(status=case.status, items=rows)
+        self.assertTrue(grade(case, answer)["evidence_ok"])
+        self.assertFalse(grade(case, dict(answer, items=rows[::-1]))["evidence_ok"])
+        rows[0]["passage"]["page"] = 999
+        self.assertEqual(grade(case, answer), {"decision_ok": True, "evidence_ok": False})
+
+
 class Verity(unittest.TestCase):
+    def test_loan_periods_are_not_limits(self):
+        rows = ["Borrow 5 books. Books are due in 14 days.",
+                "Borrow 3 e-books. E-book loans last 21 days."]
+        for word in ("period", "periods", "durations"):
+            answer = analyze("verity", rows, f"Compare book and e-book loan {word}.")
+            self.assertEqual({r["value"] for r in answer["items"]}, {"14 days", "21 days"})
+
     def test_same_value(self):
         rows = ["Borrow up to 5 books.", "Members may borrow 5 books."]
         self.assertEqual(analyze("verity", rows)["status"], "agreement")

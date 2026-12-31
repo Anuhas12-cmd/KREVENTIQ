@@ -59,6 +59,31 @@ export type Thread = {
   sources?: string[];
 };
 export type Rating = "useful" | "review";
+export type ToolBenchmark = {
+  passed: number;
+  errors: number;
+  total: number;
+  results: {
+    mode: Tool;
+    question: string;
+    expected: Analysis["status"];
+    as_of: string | null;
+    version: number | null;
+    dated: boolean;
+    expected_items: {
+      source: string;
+      page: number;
+      number: number;
+      value: string;
+      selected: boolean;
+    }[];
+    status: "pass" | "miss" | "error";
+    decision_ok?: boolean;
+    evidence_ok?: boolean;
+    answer?: Analysis;
+    detail?: string;
+  }[];
+};
 export type Metrics = {
   requests: number;
   evidence_rate: number;
@@ -180,6 +205,8 @@ export const api = {
     }),
   metrics: () => request<Metrics>("/metrics"),
   evaluate: () => request<Evaluation>("/evaluate", { method: "POST" }),
+  evaluateTools: (signal: AbortSignal) =>
+    request<ToolBenchmark>("/evaluate/tools", { method: "POST", signal }),
   list: () => request<Doc[]>("/documents"),
   chunks: (name: string, signal?: AbortSignal) =>
     request<Passage[]>(path(name) + "/chunks", { signal, cache: "no-store" }),

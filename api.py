@@ -22,6 +22,7 @@ from conversation import ChatContext
 from local_postgres import ROOT, database
 from process_documents import DOCUMENTS, OUTPUT
 from telemetry import Telemetry
+from tool_benchmark import benchmark_tools
 
 
 class Question(BaseModel):
@@ -216,6 +217,12 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
     def evaluate():
         with lock:
             return app.state.telemetry.benchmark(app.state.library)
+
+    @app.post("/api/evaluate/tools", tags=["Observability"])
+    def evaluate_tools():
+        """Check tool decisions and cited evidence without adding chat or search events."""
+        with lock:
+            return benchmark_tools(app.state.library)
 
     @app.post("/api/analyze", tags=["Intelligence"], response_model_exclude_none=True)
     def analyze(body: AnalysisRequest) -> Analysis:

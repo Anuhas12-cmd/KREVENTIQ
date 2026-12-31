@@ -112,7 +112,7 @@ def topics(question):
     printed = bool(re.search(BOOK, re.sub(EBOOK, "", q)) or re.search(r"\b(?:physical|printed|print)\b", q))
     if not (digital or printed or re.search(r"\b(?:borrow\w*|loans?|limits?|check out)\b", q)):
         return set()
-    period = re.search(r"\b(?:how long|days?|due|period|duration|expire)\b", q)
+    period = re.search(r"\b(?:how long|days?|due|periods?|durations?|expire)\b", q)
     book, ebook = ("Book loan period", "Digital loan period") if period else ("Book limit", "E-book limit")
     return {book, ebook} if digital == printed else {ebook if digital else book}
 

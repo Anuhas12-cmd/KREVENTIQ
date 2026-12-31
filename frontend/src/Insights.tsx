@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { checkCitations, type Check } from "./lib/citations";
 import { AnswerComparison } from "./AnswerComparison";
+import { ToolChecks } from "./ToolChecks";
 import { RetrievalTests, type TestEditor } from "./RetrievalTests";
 import {
   api,
@@ -114,6 +115,7 @@ export function Insights({
         createTest={(question) => editor.current?.add(question)}
       />
       <RetrievalTests ref={editor} inspect={queue.inspect} />
+      <ToolChecks />
       <section className="benchmark">
         <div className="section-title">
           <div>

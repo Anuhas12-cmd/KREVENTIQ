@@ -59,6 +59,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/feedback").json(), {key + "0": "review", key + "1": "useful"})
         self.assertEqual(Telemetry(self.app.state.telemetry.path).summary(), before)
 
+    def test_tool_benchmark(self):
+        metrics = self.client.get("/api/metrics").json()
+        documents = self.client.get("/api/documents").json()
+        result = self.client.post("/api/evaluate/tools").json()
+        self.assertEqual(result["total"], 9)
+        self.assertEqual(result["passed"], 9, [r["question"] for r in result["results"] if r["status"] != "pass"])
+        self.assertEqual(result["errors"], 0)
+        self.assertEqual(self.client.get("/api/metrics").json(), metrics)
+        self.assertEqual(self.client.get("/api/documents").json(), documents)
+
     def test_chat(self):
         result = self.client.post("/api/chat", json={"question": "Compare borrowing policies for physical books and e-books."}).json()
         self.assertEqual(result["status"], "comparison")
