@@ -7,6 +7,7 @@ import {
 } from "react";
 import { FlaskConical, Plus, Play, Square, X } from "lucide-react";
 import { api, type Passage } from "./lib/api";
+import { RetrievalBaseline } from "./RetrievalBaseline";
 
 import {
   evaluate,
@@ -167,6 +168,7 @@ export const RetrievalTests = forwardRef<
   }
 
   async function run() {
+    const runId = crypto.randomUUID();
     const controller = new AbortController();
     task.current = controller;
     setRemoving("");
@@ -196,6 +198,7 @@ export const RetrievalTests = forwardRef<
           };
         }
         if (controller.signal.aborted) return;
+        result = { ...result, runId, runSize: tests.length };
         next = next.map((t) =>
           t.id === test.id ? { ...t, previous: t.result, result } : t,
         );
@@ -332,6 +335,7 @@ export const RetrievalTests = forwardRef<
           </small>
         </div>
       )}
+      <RetrievalBaseline tests={tests} running={running} />
       {warning && <p role="alert">{warning}</p>}
       {tests.map((test) => (
         <div className="test-row" key={test.id}>

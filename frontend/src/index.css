@@ -1533,3 +1533,46 @@ dialog.test-editor {
 .suite-stats small {
   flex-basis: 100%;
 }
+
+.run-baseline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--background);
+  font-size: 13px;
+}
+.run-baseline .test-actions > svg,
+.run-baseline [data-change="Improved"] {
+  color: var(--primary);
+}
+.run-baseline [data-change="Regressed"] {
+  color: #ffc28c;
+}
+.baseline-counts,
+.baseline-metrics {
+  display: flex;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.baseline-metrics {
+  margin-top: 5px;
+  color: var(--secondary);
+}
+.baseline-metrics b {
+  display: block;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.baseline-change {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.baseline-change div {
+  margin-top: 4px;
+}

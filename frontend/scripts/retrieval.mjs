@@ -1,10 +1,35 @@
-import { readFile } from "node:fs/promises";
-import { parseSuite, evaluate, summarize } from "../src/lib/retrievalSuite.ts";
+import { readFile, writeFile } from "node:fs/promises";
+import {
+  parseSuite,
+  evaluate,
+  summarize,
+  readBaseline,
+  sameSuite,
+  compareRuns,
+} from "../src/lib/retrievalSuite.ts";
 
-async function main(path) {
-  if (!path)
-    throw new Error("Usage: node frontend/scripts/retrieval.mjs suite.json");
+async function main(path, ...args) {
+  const options = new Map();
+  const usage =
+    "Usage: node frontend/scripts/retrieval.mjs suite.json [--baseline previous.json] [--report new.json]";
+  if (!path) throw new Error(usage);
+  for (let i = 0; i < args.length; i += 2) {
+    if (
+      !["--baseline", "--report"].includes(args[i]) ||
+      !args[i + 1] ||
+      options.has(args[i])
+    )
+      throw new Error(usage);
+    options.set(args[i], args[i + 1]);
+  }
   const tests = parseSuite(await readFile(path, "utf8"));
+  const baseline = options.has("--baseline")
+    ? readBaseline(await readFile(options.get("--baseline"), "utf8"))
+    : null;
+  if (baseline && !sameSuite(tests, baseline))
+    throw new Error(
+      "Baseline questions or expectations differ from the current suite.",
+    );
   const results = [];
   for (const test of tests) {
     let result;
@@ -29,11 +54,20 @@ async function main(path) {
     results.push({ ...test, result });
   }
   const summary = summarize(results);
-  console.log(JSON.stringify({ summary, results }, null, 2));
-  process.exitCode = summary.errors ? 2 : summary.missed ? 1 : 0;
+  const comparison =
+    baseline && !summary.errors ? compareRuns(results, baseline) : undefined;
+  const output = JSON.stringify({ summary, results, comparison }, null, 2);
+  if (options.has("--report"))
+    await writeFile(options.get("--report"), output + "\n", { flag: "wx" });
+  console.log(output);
+  process.exitCode = summary.errors
+    ? 2
+    : summary.missed || comparison?.regressed
+      ? 1
+      : 0;
 }
 
-main(process.argv[2]).catch((error) => {
+main(...process.argv.slice(2)).catch((error) => {
   console.error(error.message);
   process.exitCode = 2;
 });

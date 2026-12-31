@@ -1,10 +1,91 @@
 export type Expectation = { question: string; source?: string; page?: number };
 export type Result = {
+  runId?: string;
+  runSize?: number;
   status: "Pass" | "Miss" | "Error";
   rank?: number;
   message?: string;
   time: string;
 };
+
+export type Scored = Expectation & { result: Result };
+
+export function completedRun(
+  tests: (Expectation & { result?: Result })[],
+): tests is Scored[] {
+  const id = tests[0]?.result?.runId;
+  return (
+    !!id &&
+    tests.every(
+      ({ result }) =>
+        result?.runId === id &&
+        result.runSize === tests.length &&
+        result.status !== "Error",
+    )
+  );
+}
+
+export function readBaseline(text: string): Scored[] {
+  const rows = JSON.parse(text)?.results;
+  const invalid = "Expected a complete retrieval report without errors.";
+  if (!Array.isArray(rows) || !rows.length) throw new Error(invalid);
+  const tests = parseSuite(serializeSuite(rows));
+  if (tests.length !== rows.length) throw new Error(invalid);
+  return tests.map((test, i) => {
+    const result = rows[i].result;
+    if (
+      !result ||
+      !["Pass", "Miss"].includes(result.status) ||
+      (test.source && result.status === "Pass"
+        ? ![1, 2, 3].includes(result.rank)
+        : result.rank !== undefined) ||
+      typeof result.time !== "string" ||
+      !Number.isFinite(Date.parse(result.time))
+    )
+      throw new Error(invalid);
+    return { ...test, result };
+  });
+}
+
+export function sameSuite(tests: Expectation[], baseline: Expectation[]) {
+  const keys = new Set(baseline.map(testKey));
+  return (
+    tests.length === keys.size &&
+    new Set(tests.map(testKey)).size === tests.length &&
+    tests.every((t) => keys.has(testKey(t)))
+  );
+}
+
+function score(result: Result) {
+  return result.status === "Pass" ? 1 / (result.rank ?? 1) : 0;
+}
+
+export function compareRuns(current: Scored[], baseline: Scored[]) {
+  if (!sameSuite(current, baseline))
+    throw new Error(
+      "Baseline questions or expectations differ from the current suite.",
+    );
+  const prior = new Map(baseline.map((t) => [testKey(t), t.result]));
+  const changes = current.map((test) => {
+    const before = prior.get(testKey(test))!;
+    const delta = score(test.result) - score(before);
+    return {
+      question: test.question,
+      source: test.source,
+      page: test.page,
+      before,
+      after: test.result,
+      change: delta > 0 ? "Improved" : delta < 0 ? "Regressed" : "Unchanged",
+    };
+  });
+  return {
+    improved: changes.filter((c) => c.change === "Improved").length,
+    regressed: changes.filter((c) => c.change === "Regressed").length,
+    unchanged: changes.filter((c) => c.change === "Unchanged").length,
+    baseline: summarize(baseline),
+    changes,
+  };
+}
 
 export function testKey(t: Expectation) {
   return JSON.stringify([t.question, t.source, t.page]);
