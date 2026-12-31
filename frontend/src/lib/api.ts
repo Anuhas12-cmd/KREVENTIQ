@@ -43,7 +43,15 @@ export type Analysis = {
   }[];
 };
 export type Filters = { as_of?: string; version?: number };
+type ToolResult = { mode: Tool; analysis: Analysis };
+export function findings(turn: Turn) {
+  return (
+    turn.combined ??
+    (turn.analysis ? [{ mode: turn.mode, analysis: turn.analysis }] : [])
+  );
+}
 export type Turn = {
+  combined?: ToolResult[];
   autoReason?: string;
   reviewed?: boolean;
   sources?: string[];
@@ -229,6 +237,7 @@ export const api = {
     filters?: Filters,
     context?: ChatContext,
     sources?: string[],
+    extra?: Tool[],
   ): Promise<Turn> => {
     const init = {
       signal,
@@ -242,6 +251,18 @@ export const api = {
       }),
     };
     if (mode !== "chat" && mode !== "search") {
+      if (extra?.length) {
+        const combined = await request<ToolResult[]>("/analyze/combined", {
+          ...init,
+          body: JSON.stringify({
+            question,
+            modes: [mode, ...extra],
+            ...filters,
+            sources,
+          }),
+        });
+        return { question, mode, combined, filters, sources };
+      }
       const analysis = await request<Analysis>("/analyze", {
         ...init,
         body: JSON.stringify({ question, mode, ...filters, sources }),

@@ -1,3 +1,4 @@
+import { findings } from "./api";
 import type { Passage, Thread } from "./api";
 import { claimWidths, chronological } from "./visuals";
 import styles from "./visualReport.css?inline";
@@ -47,9 +48,12 @@ function visualReport(thread: Thread) {
     neuron: "Neuron",
   };
   thread.turns.forEach((t, i) => {
-    const article = add(main, "article", "", t.mode);
+    const article = add(main, "article", "", t.combined ? "combined" : t.mode);
     article.id = "turn-" + (i + 1);
-    const label = String(i + 1).padStart(2, "0") + "  /  " + modes[t.mode];
+    const label =
+      String(i + 1).padStart(2, "0") +
+      "  /  " +
+      (t.combined?.map((r) => modes[r.mode]).join(" + ") ?? modes[t.mode]);
     anchor(nav, article.id, label + " · " + t.question);
     add(article, "div", label, "kicker");
     add(article, "h2", t.question);
@@ -62,7 +66,7 @@ function visualReport(thread: Thread) {
       add(
         article,
         "small",
-        "As of " +
+        (t.combined ? "Chronos as of " : "As of ") +
           t.filters.as_of +
           (t.filters.version != null ? " · v" + t.filters.version : ""),
       );
@@ -89,20 +93,23 @@ function visualReport(thread: Thread) {
         source(card, p, "Rank " + (j + 1) + " · ");
       }
     }
-    if (t.analysis) {
-      const { status, summary, items } = t.analysis;
-      add(article, "b", status, "status");
-      if (status !== "connected" || !items.length) add(article, "p", summary);
-      const ordered = t.mode === "chronos" ? chronological(items) : items;
-      const widths = t.mode === "verity" ? claimWidths(items) : [];
-      for (const [j, item] of ordered.entries()) {
-        const card = add(
-          article,
-          "section",
-          "",
-          item.selected ? "selected" : "",
+    for (const { mode, analysis } of findings(t)) {
+      const group = t.combined ? add(article, "div", "", mode) : article;
+      if (t.combined)
+        add(
+          group,
+          "h3",
+          modes[mode] +
+            (mode !== "chronos" && t.filters?.as_of ? " (all dates)" : ""),
         );
-        if (item.effective || t.mode === "chronos")
+      const { status, summary, items } = analysis;
+      add(group, "b", status, "status");
+      if (status !== "connected" || !items.length) add(group, "p", summary);
+      const ordered = mode === "chronos" ? chronological(items) : items;
+      const widths = mode === "verity" ? claimWidths(items) : [];
+      for (const [j, item] of ordered.entries()) {
+        const card = add(group, "section", "", item.selected ? "selected" : "");
+        if (item.effective || mode === "chronos")
           add(
             card,
             "small",
@@ -114,7 +121,7 @@ function visualReport(thread: Thread) {
         add(
           card,
           "h3",
-          (t.mode === "neuron" ? String(j + 1).padStart(2, "0") + "   " : "") +
+          (mode === "neuron" ? String(j + 1).padStart(2, "0") + "   " : "") +
             item.label,
         );
         add(card, "div", item.value, "value");

@@ -1,3 +1,4 @@
+import { tools } from "./Intelligence";
 import type { Draft } from "./lib/draft";
 import { Findings, toolFor } from "./Intelligence";
 import {
@@ -247,13 +248,15 @@ export function ResponseView({
             turn.sources.map((name) => <small key={name}>{name}</small>)}
         </details>
       )}
-      {!answer && !results && !analysis ? (
+      {!answer && !results && !analysis && !turn.combined ? (
         draft && <LiveDraft draft={draft} mode={turn.mode} />
       ) : (
         <div className="reply" aria-live={fresh ? "polite" : "off"}>
           <h3 className="flex flex-wrap gap-2 items-center mb-3">
             <img src="/mark.svg" width="20" alt="" />
-            {tool?.name ?? (answer ? "KREVENTIQ" : "Search results")}
+            {turn.combined
+              ? "Combined answer"
+              : (tool?.name ?? (answer ? "KREVENTIQ" : "Search results"))}
             {turn.autoReason && (
               <small className="route-tag" title={turn.autoReason}>
                 Auto{turn.mode === "chat" ? " / Chat" : ""}
@@ -266,6 +269,38 @@ export function ResponseView({
               </small>
             )}
           </h3>
+          {turn.combined && (
+            <div className="combined">
+              {turn.combined.map(({ mode, analysis: data }) => {
+                const { icon: Icon, name } = tools[mode];
+                return (
+                  <section key={mode} aria-label={name} className="tool-answer">
+                    <h4>
+                      <Icon size={16} />
+                      {name}
+                      {data.status === "unknown" && <small>Unresolved</small>}
+                      {mode !== "chronos" && filters?.as_of && (
+                        <small>All dates</small>
+                      )}
+                    </h4>
+                    <p>{data.summary}</p>
+                    {!!data.items.length && (
+                      <details>
+                        <summary>View evidence ({data.items.length})</summary>
+                        <Findings
+                          mode={mode}
+                          asOf={mode === "chronos" ? filters?.as_of : undefined}
+                          data={data}
+                          inspect={inspect}
+                          hideSummary
+                        />
+                      </details>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
           {analysis && (
             <Findings
               key={answerId}

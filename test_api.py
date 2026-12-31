@@ -255,6 +255,26 @@ class ApiTests(unittest.TestCase):
         self.assertFalse((self.folder / "failed.pdf").exists())
         self.assertEqual(self.snapshot.read_bytes(), initial)
 
+    def test_combined(self):
+        url = "/api/analyze/combined"
+        body = dict(question="As of 2024-05-01, do book and e-book limits conflict and how are members connected to the waiting list?",
+                    modes=["chronos", "verity", "neuron"], as_of="2024-05-01")
+        library = self.app.state.library
+        telemetry = self.app.state.telemetry
+        before = telemetry.summary()["requests"]
+        with patch.object(library, "rank", wraps=library.rank) as rank:
+            rows = self.client.post(url, json=body).json()
+            self.assertEqual(telemetry.summary()["requests"], before + 1)
+            self.assertEqual(telemetry.summary()["recent"][-1]["status"], "partial")
+            rank.assert_called_once_with(body["question"], None)
+        self.assertEqual([row["mode"] for row in rows], body["modes"])
+        self.assertEqual([row["analysis"]["status"] for row in rows], ["unknown", "distinct", "connected"])
+        rows = self.client.post(url, json=dict(body, sources=["moonleaf.pdf"])).json()
+        self.assertEqual({i["passage"]["source"] for r in rows for i in r["analysis"]["items"]}, {"moonleaf.pdf"})
+        for overrides in (dict(modes=["neuron"]), dict(modes=["verity", "verity"]),
+                          dict(as_of=None), dict(modes=["verity", "neuron"]), dict(modes=["chat", "verity"])):
+            self.assertEqual(self.client.post(url, json=dict(body, **overrides)).status_code, 422)
+
     def test_intelligence(self):
         def query(mode, question, **filters):
             res = self.client.post("/api/analyze", json=dict(mode=mode, question=question, **filters))

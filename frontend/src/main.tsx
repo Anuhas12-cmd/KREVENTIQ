@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  findings,
   type Rating,
   type Turn,
   type Doc,
@@ -111,25 +112,37 @@ function markdownReport(thread: Thread) {
           );
         lines.push("");
       }
-    } else if (turn.analysis) {
-      lines.push(
-        "**" + turn.analysis.status + "** - " + turn.analysis.summary,
-        "",
-        "### Evidence",
-        "",
-      );
-      for (const item of turn.analysis.items)
+    } else if (turn.analysis || turn.combined) {
+      for (const { mode, analysis } of findings(turn)) {
+        lines.push("### " + toolFor(mode)?.name, "");
+        if (mode === "chronos" && turn.filters?.as_of)
+          lines.push(
+            "As of " +
+              turn.filters.as_of +
+              (turn.filters.version != null
+                ? " / v" + turn.filters.version
+                : ""),
+            "",
+          );
         lines.push(
-          "- " +
-            item.label +
-            ": " +
-            item.value +
-            " - " +
-            item.passage.source +
-            ", page " +
-            item.passage.page,
+          "**" + analysis.status + "** - " + analysis.summary,
+          "",
+          "### Evidence",
+          "",
         );
-      lines.push("");
+        for (const item of analysis.items)
+          lines.push(
+            "- " +
+              item.label +
+              ": " +
+              item.value +
+              " - " +
+              item.passage.source +
+              ", page " +
+              item.passage.page,
+          );
+        lines.push("");
+      }
     } else if (turn.results) {
       lines.push("### Ranked passages", "");
       for (const passage of turn.results)
@@ -177,10 +190,13 @@ function App() {
   const versionValue = automatic
     ? (versionOverride ?? route.version ?? "")
     : version;
+  const combined = automatic && !!route.extra?.length;
   const reason =
-    mode === "chronos" && dateValue
-      ? "Check the policy on one date."
-      : route.reason;
+    combined && (mode !== "chronos" || dateValue)
+      ? "Check each tool against the same sources."
+      : mode === "chronos" && dateValue
+        ? "Check the policy on one date."
+        : route.reason;
   const [hasDraft, setHasDraft] = useState(false);
   const [pending, setPending] = useState<
     Turn & { draft: Draft; controller: AbortController }
@@ -199,6 +215,7 @@ function App() {
     setRoute((prev) =>
       prev.mode === next.mode &&
       prev.reason === next.reason &&
+      prev.extra?.join() === next.extra?.join() &&
       prev.date === next.date &&
       prev.version === next.version
         ? prev
@@ -476,6 +493,7 @@ function App() {
             filters,
             context,
             sources,
+            automatic ? route.extra : undefined,
           );
           if (controller.signal.aborted) {
             restoreDraft();
@@ -960,7 +978,12 @@ function App() {
                 />
                 {automatic && hasDraft && (
                   <div className="route-preview" aria-live="polite">
-                    <strong>Auto / {toolFor(mode)?.name ?? "Chat"}</strong>{" "}
+                    <strong>
+                      Auto /{" "}
+                      {[mode, ...(route.extra ?? [])]
+                        .map((m) => toolFor(m)?.name ?? "Chat")
+                        .join(" + ")}
+                    </strong>{" "}
                     {reason}
                   </div>
                 )}

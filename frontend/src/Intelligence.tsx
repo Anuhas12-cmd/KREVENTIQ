@@ -126,11 +126,13 @@ const statuses: Record<Analysis["status"], string> = {
   connected: "Connected passages",
 };
 export function Findings({
+  hideSummary,
   mode,
   asOf,
   data,
   inspect,
 }: {
+  hideSummary?: boolean;
   mode: Mode;
   asOf?: string;
   data: Analysis;
@@ -161,7 +163,7 @@ export function Findings({
           </div>
         )}
       </div>
-      {data.status !== "connected" && <p>{data.summary}</p>}
+      {!hideSummary && data.status !== "connected" && <p>{data.summary}</p>}
       {visual ? (
         <EvidenceVisual
           mode={mode}

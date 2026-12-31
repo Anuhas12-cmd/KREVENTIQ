@@ -1,8 +1,9 @@
-import type { Mode } from "./api";
+import type { Mode, Tool } from "./api";
 
 type Route = {
   mode: Exclude<Mode, "search">;
   reason: string;
+  extra?: Tool[];
   date?: string;
   version?: string;
 };
@@ -44,6 +45,19 @@ export function routeQuestion(question: string): Route {
   const text = question.toLowerCase().trim().replace(/\s+/g, " ");
   if (/\[\d+\]/.test(text))
     return { mode: "chat", reason: "Use the referenced passage." };
+  const extra: Tool[] = [];
+  if (
+    /\b(contradict\w*|conflicts?|conflicting|disagree\w*|inconsisten\w*|verify|fact[ -]check|compare (?:the )?(?:claims|limits)|(?:documents|sources|claims|policies) agree)\b/.test(
+      text,
+    )
+  )
+    extra.push("verity");
+  if (
+    /\b(connected|connections?|relationships?|related to|linked|links? between|dependenc(?:y|ies)|depends? on|trace|all copies are on loan)\b/.test(
+      text,
+    )
+  )
+    extra.push("neuron");
   if (
     /\b(as of|in effect|effective (on|in|date)|policy history|timeline|over time|(?:previous|old|former) (?:borrowing )?(?:policy|limits?|rules?)|what changed|has changed|have changed|how many books could i borrow|version \d+|v\d+)\b/.test(
       text,
@@ -61,20 +75,19 @@ export function routeQuestion(question: string): Route {
         ? "Check the policy on one date."
         : "Choose one date to check the policy.",
       date,
+      extra,
       version: versions.length === 1 ? versions[0][1] : undefined,
     };
   }
-  if (
-    /\b(contradict\w*|conflicts?|conflicting|disagree\w*|inconsisten\w*|verify|fact[ -]check|compare (?:the )?(?:claims|limits)|(?:documents|sources|claims|policies) agree)\b/.test(
-      text,
-    )
-  )
-    return { mode: "verity", reason: "Check claims for conflicts." };
-  if (
-    /\b(connected|connections?|relationships?|related to|linked|links? between|dependenc(?:y|ies)|depends? on|trace|all copies are on loan)\b/.test(
-      text,
-    )
-  )
-    return { mode: "neuron", reason: "Trace connections across passages." };
+  const mode = extra.shift();
+  if (mode)
+    return {
+      mode,
+      extra,
+      reason:
+        mode === "verity"
+          ? "Check claims for conflicts."
+          : "Trace connections across passages.",
+    };
   return { mode: "chat", reason: "Answer from your documents." };
 }

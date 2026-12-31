@@ -6,17 +6,18 @@
 
 <p align="center">
   <strong>Learn retrieval-augmented generation by following the evidence.</strong><br>
-  Inspect a local AI answer, split real PDFs into passages, and see what gets lost between them.
+  Ask questions across local documents, compare claims, and trace each finding back to its source.
 </p>
 
 <p align="center">
   <a href="#demo">Demo</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#web-workspace">Workspace</a> ·
   <a href="#local-api">API</a> ·
   <a href="#persistent-search">Database</a> ·
   <a href="#semantic-search-experiment">Semantic search</a> ·
   <a href="#chunking-experiment">Chunking</a> ·
-  <a href="#three-planned-rag-systems">Three RAG systems</a> ·
+  <a href="#three-rag-systems">Three RAG systems</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#faq">FAQ</a>
@@ -50,8 +51,15 @@ Sources
 [2] moonleaf.pdf | Page 2 | Chunk 1
 ```
 
-> [!NOTE]
-> **Phase 7 · Local API** — Try [search and chat over HTTP](#local-api). BM25 and pgvector find candidates. A local cross-encoder helps rank them before the chatbot considers up to three passages. For comparisons, Qwen helps select sentences and Python quotes each source separately. This keeps the numbers and their page references together. Single-passage questions still get a generated answer.
+### Try a combined answer
+
+In the [web workspace](#web-workspace), leave **Auto** selected and ask the following question using the two bundled guides.
+
+> As of 2024-05-01, do book and e-book limits conflict and how are members connected to the waiting list?
+
+**Chronos** leaves the historical limit unresolved because neither guide has an effective date. **Verity** explains why five physical books and three e-books can both be correct. **Neuron** traces the steps from membership to the waiting list and the 48-hour claim window.
+
+Expand **View evidence** under each finding to inspect its passages. The [Phase 26 guide](docs/phase-26.md) explains how the three tools share a retrieval pass and how to export the answer.
 
 ## Quick start
 
@@ -78,7 +86,7 @@ The two sample PDFs produce **four pages and five chunks**. Open `chunks.json` a
 }
 ```
 
-Add a text-based PDF directly to [documents/](documents/) and rerun the command. Each run replaces `chunks.json`. The script reports unreadable files and pages without extractable text. Scanned pages may require OCR. The cleaner recognizes the sample handbook's headers and footers, so inspect the output for other layouts.
+For the command-line workflow, add a text PDF, TXT or Markdown file to [documents/](documents/) and rerun the command. DOCX requires the API dependencies. Each run replaces `chunks.json`. The script reports unreadable files and pages without extractable text. For scanned PDFs, follow the [English OCR setup](docs/phase-24.md) first. The cleaner recognizes the sample handbook's headers and footers, so inspect the output for other layouts.
 
 <details>
 <summary><b>2. Add hybrid search and local chat · about 716 MB of models</b></summary>
@@ -107,6 +115,20 @@ Run the question from the [demo](#demo). Type `exit` to quit. If the model repor
 
 </details>
 
+## Web workspace
+
+Complete both [quick start](#quick-start) steps and start the [local API](#local-api). Leave it running. In a second PowerShell window, start from the repository root with Node.js and npm installed.
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [KREVENTIQ](http://127.0.0.1:5173). Choose **Documents** to upload a file, or use the sample guides already indexed. **Choose sources** limits retrieval to the documents you select. Start a new chat to try [Auto routing](docs/phase-25.md), or choose Chat, Search or an individual tool manually.
+
+The workspace saves conversations in this browser. Download a [Markdown report](docs/phase-13.md) or an [offline HTML report](docs/phase-23.md) to keep the findings and their sources. Saved reports can contain private excerpts.
+
 ## Local API
 
 Complete both quick start steps first. Type `exit` in the terminal chatbot before starting FastAPI. The CLI and API share one database lock. Run a single worker.
@@ -127,16 +149,30 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/chat -ContentType 
 | --- | --- | --- |
 | GET | `/health` | Service status and retrieval mode |
 | GET | `/api/documents` | Sources, indexed pages, chunk counts and removal eligibility |
-| POST | `/api/documents` | Upload one PDF using multipart field `file` and refresh search |
+| POST | `/api/documents` | Upload one PDF, DOCX, TXT or Markdown file using multipart field `file` and refresh search |
+| GET | `/api/documents/{name}/original` | Download the original document |
 | GET | `/api/documents/{name}/pdf` | Original PDF. Append `#page=2` in a PDF viewer to jump to page 2. |
 | GET | `/api/documents/{name}/chunks` | Passages with page and chunk numbers |
 | DELETE | `/api/documents/{name}` | Delete an unchanged API upload and its index entries. The last document is protected. |
 | POST | `/api/search` | Up to three hybrid candidates and scores, without generation |
 | POST | `/api/chat` | Answer, status and numbered source excerpts |
+| POST | `/api/chat/stream` | Stream chat responses as newline-delimited JSON |
+| POST | `/api/analyze` | Run one of `verity`, `chronos` or `neuron` |
+| POST | `/api/analyze/combined` | Run two or three distinct tools on one ranked document snapshot |
 
-Both POST query routes take a JSON `question` of 1–1,500 characters. Chat returns `answered`, `comparison` or `insufficient_evidence`. Each request stands alone. If evidence is insufficient the citations list is empty.
+Query routes accept a `question` of 1–1,500 characters and an optional `sources` list of indexed filenames. Chat can include follow-up context. To reproduce the combined demo, send this JSON to `/api/analyze/combined`.
 
-**Local development only.** This single-user API has no authentication. Keep it on loopback with trusted files. Browser access is restricted to localhost and 127.0.0.1 on ports 8000 and 5173. The API accepts text PDFs up to 10 MiB and 200 pages. Duplicate names are rejected. Uploads and removals update JSON, PostgreSQL and BM25 immediately. Avoid external file changes while the server is active. Stop it with Ctrl+C.
+```json
+{
+  "question": "As of 2024-05-01, do book and e-book limits conflict and how are members connected to the waiting list?",
+  "modes": ["chronos", "verity", "neuron"],
+  "as_of": "2024-05-01"
+}
+```
+
+The combined endpoint requires `as_of` when Chronos is selected. The date and optional `version` apply only to Chronos. Verity and Neuron use the full selected document scope across dates.
+
+**Local development only.** This single-user API has no authentication. Keep it on loopback with trusted files. Browser access is restricted to localhost and 127.0.0.1 on ports 8000 and 5173. Uploads are limited to 10 MiB per file and 200 pages per PDF. See [document formats and OCR](docs/phase-24.md) for details. Duplicate names are rejected. Uploads and removals update JSON, PostgreSQL and BM25 immediately. Avoid external file changes while the server is active. Stop it with Ctrl+C.
 
 For the full suite, install the API dependencies and models first. The integration tests use temporary databases and copies of the bundled PDFs.
 
@@ -151,7 +187,7 @@ For the full suite, install the API dependencies and models first. The integrati
 
 ## Persistent search
 
-[vector_store.py](vector_store.py) indexes the latest `chunks.json` in PostgreSQL 16 with pgvector. The first sample run embeds five passages. A second run reuses all five. Each row stores its PDF name, page, chunk number, text, content hash, encoder version and 384-dimensional vector.
+[vector_store.py](vector_store.py) indexes the latest `chunks.json` in PostgreSQL 16 with pgvector. The first sample run embeds five passages. A second run reuses all five. Each row stores its document name, page, chunk number, text, content hash, encoder version and 384-dimensional vector.
 
 **For everyday use**, start chat with `.\.venv\Scripts\python.exe pdf_chat.py`. The saved index survives restarts.
 
@@ -232,21 +268,21 @@ The script splits the same 18 words from page 2 of the handbook four ways. Brack
 
 **What changed?** Four overlapping words kept both phrases intact but nearly doubled the word count. Here, an 11-word window landed exactly on the sentence boundary and kept both phrases intact without repetition. This experiment measures phrase coverage. Semantic search accuracy needs a separate test.
 
-## Three planned RAG systems
+## Three RAG systems
 
 <img src="docs/assets/modules.svg" width="100%" alt="Verity compares claims, Chronos traces changes, and Neuron explores relationships.">
 
-Each proposed module asks a different question about the same library policies.
+The three tools share a retrieval index. Each uses different rules to interpret evidence from supported library policies. Auto recognizes English question patterns and can select multiple tools for one reply.
 
-| Module | Question | How it would find evidence |
+| Module | Question | How it uses evidence |
 | --- | --- | --- |
 | **Verity** | Do the limits of five and three conflict? | Retrieve both claims and check which book format each covers before flagging a conflict. |
-| **Chronos** | Which limit applied last semester? | Filter policies by effective date and version. The sample PDFs lack that history, so the answer is currently unknown. |
+| **Chronos** | Which limit applied on 2024-05-01? | Filter policies by effective date and version. The sample PDFs lack that history, so the answer is currently unknown. |
 | **Neuron** | How does a member get an e-book when all copies are on loan? | Follow links from membership to digital loans, waiting lists and the 48-hour claim period. |
 
 ## Architecture
 
-The processor writes JSON. The indexer syncs it to PostgreSQL, where the chatbot searches for evidence.
+The React workspace sends questions to FastAPI. BM25 and pgvector retrieve candidate passages, and a local reranker orders them. Chat uses Qwen for generation. The [intelligence tools](intelligence.py) check claims, policy dates and relationships against the selected documents. The diagram shows the core PDF and chat pipeline.
 
 [![PDF ingestion saves passages to chunks.json. Local chat searches pgvector and sends selected passages and the question to Qwen.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
 
@@ -291,8 +327,13 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 | Combine passages and improve citations | Complete |
 | Evaluate hybrid search and reranking | Complete |
 | Build a FastAPI backend | Complete |
-| Build a React workspace | **Next** |
-| Implement and evaluate Verity, Chronos and Neuron | Planned |
+| Build the React workspace with [cited follow-ups](docs/phase-10.md) and [source selection](docs/phase-11.md) | Complete |
+| Add [feedback](docs/phase-14.md), [citation checks](docs/phase-16.md) and [retrieval benchmarks](docs/phase-20.md) | Complete |
+| Implement and [evaluate Verity, Chronos and Neuron](docs/phase-21.md) | Complete |
+| Visualize evidence and [export offline reports](docs/phase-23.md) | Complete |
+| Index [Word, text, Markdown and scanned PDFs](docs/phase-24.md) | Complete |
+| [Route questions automatically](docs/phase-25.md) | Complete |
+| [Combine evidence from several tools in one answer](docs/phase-26.md) | Complete |
 
 ## FAQ
 
@@ -313,14 +354,14 @@ After setup, the Python scripts process files and run inference locally. Git ign
 <details>
 <summary><b>Why did the PDF processor skip a file or return no text?</b></summary>
 
-The processor skips unreadable and password-protected PDFs. It searches the top level of `documents/` only. Image-only pages may need optical character recognition (OCR), which is outside the current pipeline.
+The processor skips unreadable and password-protected PDFs. It searches the top level of `documents/` only. For image-only pages, [install the English OCR data](docs/phase-24.md) and index the document again. Pages with existing text skip OCR.
 
 </details>
 
 <details>
 <summary><b>Can I trust every answer?</b></summary>
 
-The chatbot ranks passages by meaning or shared words and has no conversation memory. A page reference identifies the passage sent to Qwen. The passage may be irrelevant or the model may misread it. Check the cited page in the original PDF before relying on an answer.
+The workspace can reuse earlier citations for follow-up questions. Check the selected sources and the question used for retrieval. A page reference identifies the passage sent to Qwen. The passage may be irrelevant or the model may misread it. Check the cited passage in the original document before relying on an answer.
 
 </details>
 

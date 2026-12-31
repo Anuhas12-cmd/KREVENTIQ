@@ -48,8 +48,17 @@ class Match(Passage):
     score: float
 
 
+Tool = Literal["verity", "chronos", "neuron"]
+
+
 class AnalysisRequest(Question):
-    mode: Literal["verity", "chronos", "neuron"]
+    mode: Tool
+    as_of: date | None = None
+    version: int | None = Field(default=None, ge=0)
+
+
+class CombinedRequest(Question):
+    modes: list[Tool] = Field(min_length=2, max_length=3)
     as_of: date | None = None
     version: int | None = Field(default=None, ge=0)
 
@@ -69,6 +78,11 @@ class Analysis(BaseModel):
     status: Literal["unknown", "agreement", "conflict", "distinct", "revision", "historical", "connected"]
     summary: str
     items: list[Finding]
+
+
+class ToolResult(BaseModel):
+    mode: Tool
+    analysis: Analysis
 
 
 class Citation(Passage):
@@ -239,21 +253,42 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         with lock:
             return benchmark_tools(app.state.library)
 
-    @app.post("/api/analyze", tags=["Intelligence"], response_model_exclude_none=True)
-    def analyze(body: AnalysisRequest) -> Analysis:
-        """Compare scoped claims, look up a revision or follow a cited relationship path."""
-        if body.mode != "chronos" and (body.as_of or body.version is not None):
+    def analyze_tools(body: AnalysisRequest | CombinedRequest, modes: list[Tool]) -> list[ToolResult]:
+        if "chronos" not in modes and (body.as_of or body.version is not None):
             raise HTTPException(422, "Date and version filters belong to Chronos.")
         with lock:
             library = app.state.library
             started = time.perf_counter()
             ranked = library.rank(body.question, body.sources)
             _, _, index = library.scope(body.sources)
-            result = Analysis.model_validate(index.analyze(
-                body.mode, body.question, ranked, body.as_of, body.version))
-            app.state.telemetry.record(mode=body.mode, question=body.question, status=result.status,
-                                       citations=len(result.items), latency_ms=round((time.perf_counter()-started)*1000))
-            return result
+            results = []
+            for mode in modes:
+                filters = (body.as_of, body.version) if mode == "chronos" else ()
+                result = Analysis.model_validate(index.analyze(mode, body.question, ranked, *filters))
+                results.append(ToolResult(mode=mode, analysis=result))
+            statuses = {row.analysis.status for row in results}
+            status = results[0].analysis.status
+            if len(modes) > 1 and statuses != {"unknown"}:
+                status = "partial" if "unknown" in statuses else "complete"
+            app.state.telemetry.record(
+                mode=modes[0] if len(modes) == 1 else "combined", question=body.question,
+                status=status, citations=sum(len(row.analysis.items) for row in results),
+                latency_ms=round((time.perf_counter() - started) * 1000))
+            return results
+
+    @app.post("/api/analyze", tags=["Intelligence"], response_model_exclude_none=True)
+    def analyze(body: AnalysisRequest) -> Analysis:
+        """Compare scoped claims, look up a revision or follow a cited relationship path."""
+        return analyze_tools(body, [body.mode])[0].analysis
+
+    @app.post("/api/analyze/combined", tags=["Intelligence"], response_model_exclude_none=True)
+    def combined(body: CombinedRequest) -> list[ToolResult]:
+        """Run distinct tools against one ranked document snapshot."""
+        if len(set(body.modes)) != len(body.modes):
+            raise HTTPException(422, "Choose distinct tools.")
+        if "chronos" in body.modes and not body.as_of:
+            raise HTTPException(422, "Choose an effective date for Chronos.")
+        return analyze_tools(body, body.modes)
 
     @app.post("/api/chat", tags=["Retrieval"], response_model_exclude_none=True)
     def chat(body: ChatQuestion) -> Answer:
