@@ -12,11 +12,13 @@ test("source picker scopes a chat and keeps its selection", async ({
   await page.getByRole("button", { name: /moonleaf.pdf/ }).click();
   await page.getByRole("button", { name: /digital_guide.pdf/ }).click();
   await page.getByRole("button", { name: "Apply sources" }).click();
-  await expect(picker).toContainText("2 PDFs");
+  await expect(picker).toContainText("2 documents");
   await page.getByText("Library hours", { exact: true }).click();
   await page.getByTitle("Send").click();
   await expect(page.locator(".reply")).toContainText("9 AM");
-  await expect(page.locator(".source-note")).toContainText("2 selected PDFs");
+  await expect(page.locator(".source-note")).toContainText(
+    "2 selected documents",
+  );
   const request = page.waitForRequest("**/api/chat/stream");
   await page.getByLabel("Question").fill("How many e-books can I borrow?");
   await page.getByLabel("Question").press("Enter");
@@ -38,16 +40,16 @@ test("one selected source limits search and supports keyboard close", async ({
   await dialog.getByRole("button", { name: /moonleaf.pdf/ }).click();
   await dialog.getByRole("button", { name: "Apply sources" }).click();
   await expect(
-    page.getByRole("button", { name: "Choose sources, 2 PDFs" }),
+    page.getByRole("button", { name: "Choose sources, 2 documents" }),
   ).toBeVisible();
   await page.getByRole("button", { name: /Choose sources/ }).click();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.getByRole("button", { name: /Choose sources/ }).click();
-  await dialog.getByRole("button", { name: "All PDFs" }).click();
+  await dialog.getByRole("button", { name: "All documents" }).click();
   await dialog.getByRole("button", { name: "Apply sources" }).click();
   await expect(
-    page.getByRole("button", { name: "Choose sources, All PDFs" }),
+    page.getByRole("button", { name: "Choose sources, All documents" }),
   ).toBeVisible();
   expect(
     await page.locator("main").evaluate((n) => n.scrollWidth <= n.clientWidth),

@@ -6,6 +6,7 @@ export type Check =
         | "Matched"
         | "Missing passage"
         | "Missing PDF"
+        | "Missing document"
         | "Check failed"
         | "Multiple matches";
     }
@@ -49,7 +50,13 @@ export async function checkCitations(passages: Passage[], signal: AbortSignal) {
       signal.throwIfAborted();
       const missing = error instanceof ApiError && error.status === 404;
       for (const p of saved)
-        checks.set(p, { status: missing ? "Missing PDF" : "Check failed" });
+        checks.set(p, {
+          status: missing
+            ? name.toLowerCase().endsWith(".pdf")
+              ? "Missing PDF"
+              : "Missing document"
+            : "Check failed",
+        });
     }
   }
   return checks;

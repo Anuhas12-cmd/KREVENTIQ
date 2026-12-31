@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from threading import Event, Lock
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,7 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from api_library import Library, MAX_BYTES
 from conversation import ChatContext
 from local_postgres import ROOT, database
-from process_documents import DOCUMENTS, OUTPUT
+from process_documents import DOCUMENTS, OUTPUT, EXTENSIONS
 from telemetry import Telemetry
 from tool_benchmark import benchmark_tools
 
@@ -29,7 +30,7 @@ class Question(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=1, max_length=1500, examples=["How many e-books can I borrow?"])
     sources: list[Annotated[str, Field(min_length=1, max_length=180)]] | None = Field(
-        default=None, min_length=1, max_length=100, description="Exact indexed PDF names. Omit for all PDFs.")
+        default=None, min_length=1, max_length=100, description="Exact indexed document names. Omit for all documents.")
 
 
 class ChatQuestion(Question):
@@ -92,13 +93,14 @@ class Document(BaseModel):
     indexed_pages: int
     chunks: int
     removable: bool
+    ocr_pages: int = 0
 
 
 def filename(name):
     if (not name or len(name) > 180 or name.startswith((".", " "))
-            or not name.lower().endswith(".pdf") or Path(name).is_reserved()
+            or Path(name).suffix.lower() not in EXTENSIONS or Path(name).is_reserved()
             or any(ord(c) < 32 or c in '<>:"/\\|?*' for c in name)):
-        raise HTTPException(400, "Use a plain PDF filename without a directory.")
+        raise HTTPException(400, "Use a plain PDF, DOCX, TXT or Markdown filename without a directory.")
     return name
 
 
@@ -120,8 +122,8 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         except Timeout as exc:
             raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
 
-    app = FastAPI(title="KREVENTIQ", version="0.14.0", lifespan=lifespan,
-                  description="Local PDF search and cited chat. Start with the sample question below.")
+    app = FastAPI(title="KREVENTIQ", version="0.24.0", lifespan=lifespan,
+                  description="Local document search and cited chat. Start with the sample question below.")
     origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
                for port in (5173, 8000)]
     app.add_middleware(CORSMiddleware, allow_origins=origins,
@@ -156,12 +158,12 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
 
     @app.post("/api/documents", status_code=201, tags=["Documents"])
     def upload(file: UploadFile) -> Document:
-        """Add one text-based PDF and update search immediately."""
+        """Index a PDF, Word document, UTF-8 text or Markdown file."""
         name = filename(file.filename)
         data = file.file.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
-            raise HTTPException(413, "PDF exceeds 10 MiB.")
-        if not data.startswith(b"%PDF-"):
+            raise HTTPException(413, "Document exceeds 10 MiB.")
+        if name.lower().endswith(".pdf") and not data.startswith(b"%PDF-"):
             raise HTTPException(422, "Expected a PDF.")
         with lock:
             app.state.library.change(name, data)
@@ -172,9 +174,22 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         with lock:
             return app.state.library.lookup(filename(name))
 
+    @app.get("/api/documents/{name}/original", tags=["Documents"], response_class=Response)
+    def original(name: str):
+        with lock:
+            app.state.library.lookup(filename(name))
+            path = folder / name
+            if not path.is_file() or path.is_symlink():
+                raise HTTPException(404, "Original document unavailable.")
+            return Response(path.read_bytes(), media_type="application/octet-stream", headers={
+                "Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe=""),
+                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
     @app.get("/api/documents/{name}/pdf", tags=["Documents"],
              responses={200: {"content": {"application/pdf": {}}}}, response_class=Response)
     def pdf(name: str):
+        if not name.lower().endswith(".pdf"):
+            raise HTTPException(404, "PDF preview is available only for PDF files.")
         with lock:
             app.state.library.lookup(filename(name))
             path = folder / name
@@ -185,7 +200,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
 
     @app.delete("/api/documents/{name}", status_code=204, tags=["Documents"])
     def remove(name: str):
-        """Remove a PDF previously uploaded through this API and its index entries."""
+        """Remove an API upload and its index entries."""
         with lock:
             app.state.library.change(filename(name))
         return Response(status_code=204)

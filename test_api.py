@@ -1,6 +1,8 @@
 """Integration tests use copies of the fixtures and a temporary PostgreSQL cluster."""
 
 import json
+from io import BytesIO
+from zipfile import ZipFile
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -78,6 +80,52 @@ class ApiTests(unittest.TestCase):
         result = self.client.post("/api/chat", json={"question": "What are the parking fees?"}).json()
         self.assertEqual(result["citations"], [])
         self.assertEqual(result["status"], "insufficient_evidence")
+
+    def test_word_text_markdown_and_scans(self):
+        word = BytesIO()
+        with ZipFile(word, "w") as archive:
+            archive.writestr("word/document.xml", """
+                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:body><w:p><w:r><w:t>Inventory</w:t><w:br w:type="page"/></w:r></w:p>
+                <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Adapter KRV-8712 is green.</w:t>
+                </w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>""")
+        with pymupdf.open() as src, pymupdf.open() as mixed:
+            page = src.new_page()
+            page.insert_text((60, 120), "Library hours start at nine on weekdays.", fontsize=20)
+            mixed.new_page().insert_text((45, 60), "First page with digital text.")
+            scan = mixed.new_page()
+            scan.insert_image(scan.rect, stream=page.get_pixmap().tobytes())
+            pdf = mixed.tobytes()
+        for name, data, query, page in [
+            ("notes.TXT", "Résumé\fAdapter KRV-8712 is green.".encode("utf-8-sig"), "KRV-8712", 2),
+            ("guide.md", b"# Equipment\n\nAdapter KRV-8712 is green.", "KRV-8712", 1),
+            ("word.docx", word.getvalue(), "KRV-8712", 2),
+            ("scan.pdf", pdf, "Library hours", 2),
+        ]:
+            with self.subTest(name=name):
+                path = "/api/documents/" + name
+                response = self.upload(name, data)
+                self.assertEqual(response.status_code, 201, response.text)
+                try:
+                    self.assertEqual(response.json()["ocr_pages"], int(name == "scan.pdf"))
+                    original = self.client.get(path + "/original")
+                    self.assertEqual(original.content, data)
+                    self.assertIn("attachment", original.headers["content-disposition"])
+                    if name != "scan.pdf":
+                        self.assertEqual(self.client.get(path + "/pdf").status_code, 404)
+                    hits = self.client.post("/api/search", json={"question": query, "sources": [name]}).json()
+                    self.assertEqual((hits[0]["source"], hits[0]["page"]), (name, page))
+                    self.assertIn(query, hits[0]["text"])
+                finally:
+                    self.assertEqual(self.client.delete(path).status_code, 204)
+
+    def test_reject_invalid_documents(self):
+        before = self.snapshot.read_bytes()
+        for name, data in [("bad.txt", b"\x00\xff"), ("empty.md", b"  "),
+                           ("fake.docx", b"plain text"), ("fake.txt", self.pdf)]:
+            self.assertEqual(self.upload(name, data).status_code, 422)
+            self.assertFalse((self.folder / name).exists())
+        self.assertEqual(self.snapshot.read_bytes(), before)
 
     def test_document_lifecycle(self):
         path = "/api/documents/equipment.pdf"

@@ -21,8 +21,8 @@ export function SourcePicker({
   const label = selected
     ? selected.length === 1
       ? selected[0]
-      : selected.length + " PDFs"
-    : "All PDFs";
+      : selected.length + " documents"
+    : "All documents";
   const matches = docs.filter((d) =>
     d.source.toLowerCase().includes(filter.trim().toLowerCase()),
   );
@@ -39,7 +39,7 @@ export function SourcePicker({
         className={"source-toggle " + (selected ? "restricted" : "")}
         disabled={disabled}
         aria-label={"Choose sources, " + label}
-        title={selected?.join(", ") ?? "Search all indexed PDFs"}
+        title={selected?.join(", ") ?? "Search all indexed documents"}
         aria-haspopup="dialog"
         onClick={() => {
           search("");
@@ -70,7 +70,8 @@ export function SourcePicker({
             </button>
           </header>
           <p>
-            Choose the PDFs this chat can use for answers, search and tools.
+            Choose the documents this chat can use for answers, search and
+            tools.
           </p>
           {missing.length > 0 && (
             <p role="alert">
@@ -82,8 +83,8 @@ export function SourcePicker({
             <Search />
             <input
               type="search"
-              aria-label="Filter PDFs"
-              placeholder="Find a PDF…"
+              aria-label="Filter documents"
+              placeholder="Find a document…"
               value={filter}
               onChange={(e) => search(e.target.value)}
             />
@@ -95,7 +96,7 @@ export function SourcePicker({
           >
             <Library />
             <span>
-              All PDFs<small>Includes future uploads</small>
+              All documents<small>Includes future uploads</small>
             </span>
             {!draft && <Check />}
           </button>
@@ -119,14 +120,14 @@ export function SourcePicker({
                 {draft?.includes(d.source) && <Check />}
               </button>
             ))}
-            {!matches.length && <p>No matching PDFs</p>}
+            {!matches.length && <p>No matching documents</p>}
           </div>
           <div className="source-actions">
             <small>
               {!draft
                 ? "Entire library"
                 : draft.length > 100
-                  ? "Choose up to 100 PDFs"
+                  ? "Choose up to 100 documents"
                   : draft.length + " selected"}
             </small>
             <button

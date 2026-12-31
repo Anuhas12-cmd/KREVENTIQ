@@ -89,7 +89,7 @@ function markdownReport(thread: Thread) {
   for (const [index, turn] of thread.turns.entries()) {
     lines.push("## " + (index + 1) + ". " + turn.question, "");
     lines.push(
-      "Source scope: " + (turn.sources?.join(", ") || "All indexed PDFs"),
+      "Source scope: " + (turn.sources?.join(", ") || "All indexed documents"),
       "",
     );
     if (turn.answer) {
@@ -399,7 +399,9 @@ function App() {
     const question = input.current?.value.trim();
     if (!question || busy) return;
     if (sources?.some((s) => !docs?.some((d) => d.source === s))) {
-      fail("A selected PDF is unavailable. Review sources before sending.");
+      fail(
+        "A selected document is unavailable. Review sources before sending.",
+      );
       return;
     }
     if (mode === "chronos" && !asOf) {
@@ -463,16 +465,17 @@ function App() {
   function add(file: File) {
     if (
       file.size > 10 * 1024 * 1024 ||
-      !file.name.toLowerCase().endsWith(".pdf")
+      !/\.(pdf|docx|txt|md|markdown)$/i.test(file.name)
     ) {
-      fail("Choose a text PDF up to 10 MiB.");
+      fail("Choose a PDF, DOCX, TXT or Markdown file up to 10 MiB.");
       return;
     }
-    void run("Indexing PDF…", async () => {
+    void run("Indexing document…", async () => {
       const doc = await api.upload(file);
       await refresh();
       notify(
         doc.source +
+          (doc.ocr_pages ? " (OCR on " + doc.ocr_pages + " page(s))" : "") +
           (sources
             ? " was uploaded. Select it in sources to use it here."
             : " is ready to search."),
@@ -488,7 +491,7 @@ function App() {
       )
     )
       return;
-    void run("Removing PDF…", async () => {
+    void run("Removing document…", async () => {
       await api.remove(doc.source);
       setChunks([]);
       await refresh();
@@ -663,7 +666,7 @@ function App() {
           hidden
           ref={upload}
           type="file"
-          accept=".pdf,application/pdf"
+          accept=".pdf,.docx,.txt,.md,.markdown"
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
@@ -707,12 +710,12 @@ function App() {
                 onClick={() => upload.current?.click()}
               >
                 <Upload />
-                Upload PDF
+                Upload document
               </button>
             </div>
             <p className="my-4">
-              Choose sources in each chat to limit retrieval. Up to 10 MiB per
-              text PDF.
+              PDF, DOCX, TXT or Markdown · Up to 10 MiB per file. English OCR
+              runs locally on scanned PDF pages.
             </p>
             {docs?.map((d) => (
               <div key={d.source} className="doc">
@@ -733,12 +736,15 @@ function App() {
                     {d.source}
                     <small>
                       {d.indexed_pages} indexed page(s) · {d.chunks} passages
+                      {d.ocr_pages
+                        ? " · OCR on " + d.ocr_pages + " page(s)"
+                        : ""}
                     </small>
                   </span>
                 </button>
                 {d.removable && (
                   <button
-                    title="Remove PDF"
+                    title="Remove document"
                     disabled={!!busy}
                     onClick={() => remove(d)}
                   >
@@ -935,7 +941,7 @@ function App() {
                 )}
                 <div className="compose-actions flex items-center gap-2">
                   <button
-                    title="Upload PDF to library"
+                    title="Upload document to library"
                     disabled={!!busy}
                     onClick={() => upload.current?.click()}
                   >

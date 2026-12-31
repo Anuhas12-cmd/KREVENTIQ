@@ -276,7 +276,7 @@ function ReviewQueue({
         <input
           type="search"
           aria-label="Search flagged answers"
-          placeholder="Search questions, answers or PDFs"
+          placeholder="Search questions, answers or documents"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);

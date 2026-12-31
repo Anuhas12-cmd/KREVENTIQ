@@ -125,7 +125,9 @@ export function parseSuite(text: string): Expectation[] {
       (row.source !== null &&
         (typeof row.source !== "string" ||
           row.source.length > 180 ||
-          !/^[^\\/\x00-\x1f]+\.pdf$/i.test(row.source))) ||
+          !/^[^\\/\x00-\x1f]+\.(pdf|docx|txt|md|markdown)$/i.test(
+            row.source,
+          ))) ||
       (row.page !== undefined &&
         (!row.source || !Number.isSafeInteger(row.page) || row.page < 1)) ||
       Object.keys(row).some((k) => !["question", "source", "page"].includes(k))
@@ -133,7 +135,7 @@ export function parseSuite(text: string): Expectation[] {
       throw new Error(
         "Invalid test " +
           (index + 1) +
-          ". Check the question, PDF name and optional page.",
+          ". Check the question, document name and optional page.",
       );
     const test = {
       question: row.question.trim(),

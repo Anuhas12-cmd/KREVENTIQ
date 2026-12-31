@@ -28,6 +28,7 @@ export function Evidence({
   ask?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const pdf = passage.source.toLowerCase().endsWith(".pdf");
   const [preview, setPreview] = useState(false);
   const [check, setCheck] = useState<Check>();
   const [attempt, retry] = useState(0);
@@ -75,12 +76,23 @@ export function Evidence({
                 Ask about this passage
               </button>
             )}
-            <button className="pill" onClick={() => setPreview(!preview)}>
-              {preview ? "Hide PDF" : "Preview PDF"}
-            </button>
-            <a href={api.pdf(passage)} target="_blank" rel="noreferrer">
-              Open page {passage.page} <ExternalLink />
-            </a>
+            {pdf ? (
+              <>
+                <button className="pill" onClick={() => setPreview(!preview)}>
+                  {preview ? "Hide PDF" : "Preview PDF"}
+                </button>
+                <a href={api.pdf(passage)} target="_blank" rel="noreferrer">
+                  Open page {passage.page} <ExternalLink />
+                </a>
+              </>
+            ) : (
+              <>
+                <a href={api.original(passage.source)}>Download original</a>
+                <small>
+                  Page numbers follow explicit page breaks in this document.
+                </small>
+              </>
+            )}
           </div>
         ) : (
           <div className="citation-detail" aria-live="polite">
@@ -95,13 +107,19 @@ export function Evidence({
                       The same text is now on page {check.current.page}, passage{" "}
                       {check.current.number}.
                     </p>
-                    <a
-                      href={api.pdf(check.current)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open current page {check.current.page} <ExternalLink />
-                    </a>
+                    {pdf ? (
+                      <a
+                        href={api.pdf(check.current)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open current page {check.current.page} <ExternalLink />
+                      </a>
+                    ) : (
+                      <a href={api.original(passage.source)}>
+                        Download original
+                      </a>
+                    )}
                   </>
                 ) : (
                   <>
@@ -120,7 +138,10 @@ export function Evidence({
                     {check.status === "Check failed" && (
                       <p>Could not reach or read the library. Try again.</p>
                     )}
-                    <p>PDF links are unavailable for the saved excerpt.</p>
+                    <p>
+                      {pdf ? "PDF" : "Document"} links are unavailable for the
+                      saved excerpt.
+                    </p>
                   </>
                 )}
                 <button className="pill" onClick={() => retry(attempt + 1)}>
@@ -130,7 +151,7 @@ export function Evidence({
             )}
           </div>
         )}
-        {preview && check?.status === "Matched" && (
+        {pdf && preview && check?.status === "Matched" && (
           <iframe
             title="Original PDF"
             className="w-full grow min-h-52"
@@ -220,7 +241,7 @@ export function ResponseView({
           <summary>
             {turn.sources.length === 1
               ? turn.sources[0]
-              : turn.sources.length + " selected PDFs"}
+              : turn.sources.length + " selected documents"}
           </summary>
           {turn.sources.length > 1 &&
             turn.sources.map((name) => <small key={name}>{name}</small>)}

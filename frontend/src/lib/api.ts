@@ -2,6 +2,7 @@ const root = "http://127.0.0.1:8000/api";
 export type Doc = {
   source: string;
   indexed_pages: number;
+  ocr_pages?: number;
   chunks: number;
   removable: boolean;
 };
@@ -210,6 +211,7 @@ export const api = {
   list: () => request<Doc[]>("/documents"),
   chunks: (name: string, signal?: AbortSignal) =>
     request<Passage[]>(path(name) + "/chunks", { signal, cache: "no-store" }),
+  original: (name: string) => root + path(name) + "/original",
   pdf: (p: Pick<Passage, "source" | "page">) =>
     root + path(p.source) + "/pdf#page=" + p.page,
   remove: (name: string) => request<void>(path(name), { method: "DELETE" }),

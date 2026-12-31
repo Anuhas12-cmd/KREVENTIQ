@@ -14,7 +14,7 @@ from evidence import choose, comparison_preview, generate_draft, pack, stream_dr
 from hybrid import HybridSearch
 from intelligence import Index, topics
 from lexical import BM25, keywords
-from process_documents import FOLDER, process_pdf
+from process_documents import FOLDER, process_document
 from semantic import Encoder, QUERY_PREFIX
 from vector_store import VectorSearch, sync
 
@@ -25,16 +25,19 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def parse_pdf(path):
+def parse_document(path, ocr_pages):
     try:
-        with pymupdf.open(path) as pdf:
-            if not pdf.is_pdf or pdf.needs_pass:
-                raise ValueError
-            if len(pdf) > 200:
-                raise HTTPException(413, "Limit uploads to 200 pages.")
-        chunks = process_pdf(path)
-    except (ValueError, RuntimeError, pymupdf.FileDataError, OSError) as exc:
-        raise HTTPException(422, "Provide a readable, unencrypted PDF.") from exc
+        if path.suffix.lower() == ".pdf":
+            with pymupdf.open(path) as pdf:
+                if not pdf.is_pdf or pdf.needs_pass:
+                    raise ValueError
+                if len(pdf) > 200:
+                    raise HTTPException(413, "Limit uploads to 200 pages.")
+        chunks = process_document(path, ocr_pages=ocr_pages)
+    except (ValueError, RuntimeError, pymupdf.FileDataError, OSError, OverflowError) as exc:
+        if "setup_ocr.py" in str(exc):
+            raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, "Provide a readable PDF, DOCX, or UTF-8 text or Markdown file.") from exc
     if not chunks:
         raise HTTPException(422, "No readable text. Scanned pages may need OCR.")
     return chunks
@@ -47,6 +50,7 @@ class Library:
         if not db.execute("SELECT to_regclass('passages')").fetchone()[0]:
             sync(db, json.loads(snapshot.read_text(encoding="utf-8")), self.encoder)
         db.execute("CREATE TABLE IF NOT EXISTS api_uploads (source text PRIMARY KEY, digest text NOT NULL)")
+        db.execute("ALTER TABLE api_uploads ADD COLUMN IF NOT EXISTS ocr_pages integer NOT NULL DEFAULT 0")
         dense = VectorSearch(db, self.encoder)
         self.chunks = dense.passages()
         self.intelligence = Index(self.chunks)
@@ -55,11 +59,11 @@ class Library:
         self.model = None
 
     def documents(self):
-        managed = dict(self.db.execute("SELECT source,digest FROM api_uploads"))
+        managed = dict(self.db.execute("SELECT source,ocr_pages FROM api_uploads"))
         pages = {}
         for c in self.chunks:
             pages.setdefault(c["source"], []).append(c["page"])
-        return [dict(source=name, indexed_pages=len(set(numbers)), chunks=len(numbers),
+        return [dict(source=name, indexed_pages=len(set(numbers)), chunks=len(numbers), ocr_pages=managed.get(name,0),
                      removable=name in managed and len(pages) > 1)
                 for name, numbers in sorted(pages.items())]
 
@@ -70,7 +74,7 @@ class Library:
         return rows
 
     def change(self, name, data=None):
-        """Stage the PDF and JSON beside their destinations and roll back on errors."""
+        """Stage the original and JSON beside their destinations and roll back on errors."""
         target = self.folder / name
         original = self.snapshot.read_bytes()
         def ordered(rows):
@@ -83,7 +87,8 @@ class Library:
                 if target.exists() or any(c["source"].casefold() == name.casefold() for c in self.chunks):
                     raise HTTPException(409, "This name is already in use.")
                 staged.write_bytes(data)
-                rows = self.chunks + parse_pdf(staged)
+                ocr_pages = []
+                rows = self.chunks + parse_document(staged, ocr_pages)
             else:
                 self.lookup(name)
                 saved = self.db.execute("SELECT digest FROM api_uploads WHERE source=%s", (name,)).fetchone()
@@ -104,7 +109,8 @@ class Library:
                 with self.db.transaction():
                     sync(self.db, rows, self.encoder)
                     if data is not None:
-                        self.db.execute("INSERT INTO api_uploads VALUES (%s,%s)", (name, digest(data)))
+                        self.db.execute("INSERT INTO api_uploads (source,digest,ocr_pages) VALUES (%s,%s,%s)",
+                                        (name, digest(data), len(ocr_pages)))
                         staged.rename(target)
                     else:
                         self.db.execute("DELETE FROM api_uploads WHERE source=%s", (name,))
@@ -135,7 +141,7 @@ class Library:
         if self._selection is None or self._selection[0] != names:
             rows = [c for c in self.chunks if c["source"] in names]
             if not rows or names != {c["source"] for c in rows}:
-                raise HTTPException(409, "A selected PDF is unavailable. Update your sources to continue.")
+                raise HTTPException(409, "A selected document is unavailable. Update your sources to continue.")
             self._selection = (names, (rows, BM25(rows), Index(rows)))
         return self._selection[1]
 

@@ -222,8 +222,8 @@ export const RetrievalTests = forwardRef<
         <div>
           <h2>Custom retrieval tests</h2>
           <p>
-            Check the top three passages across all PDFs. Tests are saved in
-            this browser.
+            Check the top three passages across all documents. Tests are saved
+            in this browser.
           </p>
         </div>
         <FlaskConical />
@@ -441,7 +441,7 @@ export const RetrievalTests = forwardRef<
                 }
               >
                 <option value="" disabled>
-                  Choose a PDF or no passages
+                  Choose a document or no passages
                 </option>
                 <option value=":none">No passages</option>
                 {editing.source && !sources?.includes(editing.source) && (
@@ -474,7 +474,7 @@ export const RetrievalTests = forwardRef<
             )}
             {loadFailed && (
               <p role="alert">
-                Could not load PDFs. Reopen the editor to retry.
+                Could not load documents. Reopen the editor to retry.
               </p>
             )}
             {duplicate && (

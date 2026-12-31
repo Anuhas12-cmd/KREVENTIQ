@@ -78,7 +78,7 @@ test("mobile navigation, live search and library", async ({ page }) => {
       .locator("main")
       .evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).toBe(true);
-  await expect(page.getByTitle("Remove PDF")).toHaveCount(0);
+  await expect(page.getByTitle("Remove document")).toHaveCount(0);
 });
 
 test("offline retry and simulated document upload and removal", async ({
@@ -112,16 +112,18 @@ test("offline retry and simulated document upload and removal", async ({
   online = true;
   await page.getByText("Reconnect").click();
   await page.getByRole("button", { name: /Documents/ }).click();
-  await expect(page.getByText("Upload PDF", { exact: true })).toBeEnabled();
+  await expect(
+    page.getByText("Upload document", { exact: true }),
+  ).toBeEnabled();
   await page.locator("input[type=file]").setInputFiles({
     name: "test.pdf",
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-"),
   });
-  await expect(page.getByTitle("Remove PDF")).toBeVisible();
+  await expect(page.getByTitle("Remove document")).toBeVisible();
   page.on("dialog", (dialog) => dialog.accept());
-  await page.getByTitle("Remove PDF").click();
-  await expect(page.getByTitle("Remove PDF")).toHaveCount(0);
+  await page.getByTitle("Remove document").click();
+  await expect(page.getByTitle("Remove document")).toHaveCount(0);
   expect(uploaded).toBe(false);
 });
 

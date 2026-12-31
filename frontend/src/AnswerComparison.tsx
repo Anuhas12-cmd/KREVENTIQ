@@ -45,7 +45,7 @@ function exportComparison(
     "",
     "Standalone question: " + question,
     "",
-    "PDF scope: " + (saved.sources?.join(", ") || "All indexed PDFs"),
+    "Document scope: " + (saved.sources?.join(", ") || "All indexed documents"),
     "",
     difference(saved.answer, current),
     "",
@@ -182,7 +182,8 @@ export function AnswerComparison({
         <h3>{saved.question}</h3>
         {question !== saved.question && <p>Standalone question · {question}</p>}
         <small>
-          PDF scope · {saved.sources?.join(", ") || "All indexed PDFs"}
+          Document scope ·{" "}
+          {saved.sources?.join(", ") || "All indexed documents"}
         </small>
         <p>
           Run a fresh search without prior messages or pinned passages. Your

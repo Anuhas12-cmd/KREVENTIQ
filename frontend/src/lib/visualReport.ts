@@ -56,7 +56,7 @@ function visualReport(thread: Thread) {
     add(
       article,
       "small",
-      "PDF scope · " + (t.sources?.join(", ") || "All indexed PDFs"),
+      "Document scope · " + (t.sources?.join(", ") || "All indexed documents"),
     );
     if (t.filters?.as_of)
       add(
@@ -143,7 +143,7 @@ function visualReport(thread: Thread) {
     add(
       appendix,
       "p",
-      "Saved with this conversation. Check the current PDF before relying on a passage.",
+      "Saved with this conversation. Check the current document before relying on a passage.",
     );
     for (const { id, passage: p } of passages.values()) {
       const quote = add(appendix, "section");
