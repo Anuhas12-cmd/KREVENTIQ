@@ -30,6 +30,7 @@ import {
   Pin,
   Activity,
   Download,
+  ChartNoAxesCombined,
 } from "lucide-react";
 import {
   api,
@@ -77,16 +78,20 @@ function previousChat(turns: Turn[]) {
     if (t.answer?.citations.length) return t;
   }
 }
-function markdownReport(thread: Thread, sources?: string[]) {
+function markdownReport(thread: Thread) {
   const lines = [
     "# KREVENTIQ research report",
     "",
     "Generated: " + new Date().toISOString(),
     "",
   ];
-  if (sources?.length) lines.push("Source scope: " + sources.join(", "), "");
+
   for (const [index, turn] of thread.turns.entries()) {
     lines.push("## " + (index + 1) + ". " + turn.question, "");
+    lines.push(
+      "Source scope: " + (turn.sources?.join(", ") || "All indexed PDFs"),
+      "",
+    );
     if (turn.answer) {
       lines.push(turn.answer.answer, "");
       if (turn.answer.citations.length) {
@@ -606,25 +611,44 @@ function App() {
               : thread?.turns[0].question || "New chat"}
           </span>
           {thread && (
-            <button
-              className="export-report"
-              title="Download research report"
-              onClick={() => {
-                const blob = new Blob(
-                  [markdownReport(thread, thread.sources)],
-                  { type: "text/markdown;charset=utf-8" },
-                );
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = "kreventiq-report.md";
-                link.click();
-                URL.revokeObjectURL(url);
-              }}
-            >
-              <Download />
-              <span>Export</span>
-            </button>
+            <div className="export-report">
+              <button
+                aria-label="Export Markdown"
+                title="Download research report"
+                onClick={() => {
+                  const blob = new Blob([markdownReport(thread)], {
+                    type: "text/markdown;charset=utf-8",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "kreventiq-report.md";
+                  link.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <Download />
+                <span>Markdown</span>
+              </button>
+              <button
+                aria-label="Download visual report"
+                title="Download visual report with cited excerpts (HTML)"
+                onClick={async () => {
+                  try {
+                    const { downloadReport } =
+                      await import("./lib/visualReport");
+                    downloadReport(thread);
+                  } catch {
+                    fail(
+                      "Could not create the visual report. Please try again.",
+                    );
+                  }
+                }}
+              >
+                <ChartNoAxesCombined />
+                <span>Visual report</span>
+              </button>
+            </div>
           )}
           {!library && (
             <SourcePicker

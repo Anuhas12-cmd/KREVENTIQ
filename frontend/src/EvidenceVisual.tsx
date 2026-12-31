@@ -1,3 +1,4 @@
+import { claimWidths, chronological } from "./lib/visuals";
 import { useState } from "react";
 import { ArrowDown, CalendarDays, FileText } from "lucide-react";
 import type { Analysis, Mode, Passage } from "./lib/api";
@@ -23,28 +24,8 @@ function Sources({ item, inspect }: { item: Item; inspect: Inspect }) {
   );
 }
 
-// Durations share a scale in minutes. Never compare time with item counts.
-function quantity(value: string) {
-  const match = /^(\d+)\s+(books?|e-books?|minutes?|hours?|days?)$/i.exec(
-    value,
-  );
-  if (!match) return;
-  const unit = match[2].toLowerCase();
-  const count = unit.includes("book");
-  const factor = unit.startsWith("day")
-    ? 1440
-    : unit.startsWith("hour")
-      ? 60
-      : 1;
-  return { count, amount: Number(match[1]) * factor };
-}
-
 function Claims({ items, inspect }: { items: Item[]; inspect: Inspect }) {
-  const quantities = items.map((item) => quantity(item.value));
-  const comparable = quantities.every(
-    (q) => q && q.count === quantities[0]?.count,
-  );
-  const max = quantities.reduce((n, q) => Math.max(n, q?.amount ?? 0), 0);
+  const widths = claimWidths(items);
   return (
     <div className="claim-chart">
       {items.map((item, i) => (
@@ -53,11 +34,11 @@ function Claims({ items, inspect }: { items: Item[]; inspect: Inspect }) {
             <span>{item.label}</span>
             <b>{item.value}</b>
           </div>
-          {comparable && max > 0 && (
+          {widths[i] !== null && (
             <div className="claim-scale" aria-hidden="true">
               <div
                 style={{
-                  width: (100 * (quantities[i]?.amount ?? 0)) / max + "%",
+                  width: widths[i] + "%",
                 }}
               />
             </div>
@@ -85,13 +66,7 @@ function Timeline({
   asOf?: string;
   inspect: Inspect;
 }) {
-  const ordered = items
-    .slice()
-    .sort(
-      (a, b) =>
-        (a.effective ?? "~").localeCompare(b.effective ?? "~", "en") ||
-        (a.version ?? 0) - (b.version ?? 0),
-    );
+  const ordered = chronological(items);
   const dated = ordered.filter((item) => item.effective);
   const undated = ordered.filter((item) => !item.effective);
   const marker =

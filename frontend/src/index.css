@@ -1157,23 +1157,48 @@ dialog.source-picker {
 }
 .export-report {
   margin-left: auto;
-  padding: 7px 11px;
+  display: flex;
+  flex: none;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--card);
   color: var(--primary);
   font-size: 12px;
 }
+.export-report button {
+  font-size: inherit;
+  color: inherit;
+  white-space: nowrap;
+  border-radius: 0;
+  padding: 7px 11px;
+  gap: 5px;
+}
+.export-report button:focus-visible {
+  outline-offset: -3px;
+}
+.export-report button + button {
+  border-left: 1px solid var(--border);
+}
 .export-report svg {
   width: 15px;
   height: 15px;
 }
-@media (max-width: 510px) {
+.top:has(.export-report) .source-toggle {
+  max-width: 36%;
+}
+@media (max-width: 680px), (min-width: 761px) and (max-width: 1040px) {
   .export-report span {
     display: none;
   }
-  .export-report {
+  .export-report button {
     padding: 7px;
+  }
+  .top:has(.export-report) {
+    gap: 6px;
+  }
+  .top:has(.export-report) .source-toggle {
+    max-width: 48%;
   }
 }
 .feedback {
