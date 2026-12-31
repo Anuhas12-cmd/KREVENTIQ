@@ -1630,3 +1630,233 @@ dialog.test-editor {
 .tool-check-group .tool-quote summary {
   color: var(--primary);
 }
+
+.finding-heading,
+.view-choice,
+.claim-value,
+.policy-date,
+.timeline-marker,
+.visual-sources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.finding-heading,
+.claim-value {
+  justify-content: space-between;
+}
+.finding-heading {
+  margin-bottom: 10px;
+}
+.finding-heading strong {
+  margin: 0;
+}
+.view-choice {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 3px;
+  gap: 2px;
+  background: var(--card);
+}
+.view-choice button,
+.visual-sources button {
+  font-size: 12px;
+  line-height: 1.5;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+}
+.view-choice [aria-pressed="true"],
+.path-steps [aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--card));
+}
+.view-choice svg,
+.evidence-visual svg {
+  width: 15px;
+  height: 15px;
+}
+.evidence-visual {
+  container-type: inline-size;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.visual-sources {
+  gap: 4px;
+  margin-top: 8px;
+}
+.visual-sources button {
+  color: var(--accent);
+  text-align: left;
+  max-width: 100%;
+  padding: 5px 7px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.claim-chart,
+.policy-event,
+.edge-detail,
+.path-steps {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  min-width: 0;
+}
+.visual-claim + .visual-claim {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.claim-value b {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.claim-scale {
+  height: 9px;
+  margin: 10px 0;
+  border-radius: 8px;
+  background: var(--muted);
+}
+.claim-scale div {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 45%, var(--card)),
+    var(--accent)
+  );
+  transform-origin: left;
+}
+.policy-line {
+  position: relative;
+  margin-left: 7px;
+  padding-left: 22px;
+  display: grid;
+  gap: 13px;
+  border-left: 1px solid var(--border);
+}
+.policy-line .policy-event {
+  position: relative;
+}
+.policy-line .policy-event:before {
+  content: "";
+  position: absolute;
+  top: 21px;
+  left: -29px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--secondary);
+  box-shadow: 0 0 0 4px var(--background);
+}
+.policy-event[data-selected="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
+}
+.policy-event[data-selected="true"]:before {
+  background: var(--accent);
+}
+.policy-date,
+.timeline-marker {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.policy-date {
+  margin-bottom: 8px;
+}
+.policy-date:empty {
+  display: none;
+}
+.policy-date b {
+  border-radius: 6px;
+  padding: 2px 7px;
+  color: var(--background);
+  background: var(--accent);
+}
+.timeline-marker:after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed currentColor;
+}
+.undated-events {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.connection-map {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  align-items: start;
+}
+.path-steps {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+}
+.path-start,
+.path-steps button {
+  padding: 7px 10px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  min-width: 0;
+  font-weight: 500;
+}
+.path-start:before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.path-steps button span {
+  min-width: 0;
+}
+.edge-detail {
+  background: linear-gradient(
+    140deg,
+    color-mix(in srgb, var(--accent) 8%, var(--card)),
+    var(--card)
+  );
+}
+.edge-detail small {
+  display: block;
+  color: var(--accent);
+  margin-bottom: 9px;
+}
+.edge-detail p {
+  margin: 8px 0 14px;
+}
+@container (max-width:500px) {
+  .connection-map {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .claim-chart,
+  .policy-event,
+  .edge-detail {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .evidence-visual {
+    animation: rise-in 0.22s backwards;
+  }
+  .claim-scale div {
+    animation: bar-in 0.36s ease-out backwards;
+  }
+}
+@keyframes bar-in {
+  from {
+    transform: scaleX(0);
+  }
+}

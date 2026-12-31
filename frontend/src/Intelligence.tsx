@@ -10,6 +10,7 @@ import {
   FileText,
 } from "lucide-react";
 import type { Analysis, Mode, Tool, Passage } from "./lib/api";
+import { EvidenceVisual } from "./EvidenceVisual";
 
 export const tools = {
   verity: {
@@ -125,49 +126,84 @@ const statuses: Record<Analysis["status"], string> = {
   connected: "Connected passages",
 };
 export function Findings({
+  mode,
+  asOf,
   data,
   inspect,
 }: {
+  mode: Mode;
+  asOf?: string;
   data: Analysis;
   inspect: (p: Passage) => void;
 }) {
+  const [visual, setVisual] = useState(false);
+  const tool = toolFor(mode);
+  const Icon = tool?.icon;
+  const view =
+    mode === "verity"
+      ? "Claim chart"
+      : mode === "chronos"
+        ? "Timeline"
+        : "Connection map";
   return (
-    <section className={"findings " + data.status}>
-      <strong>{statuses[data.status]}</strong>
-      {data.status !== "connected" && <p>{data.summary}</p>}
-      <ol>
-        {data.items.map((item, i) => (
-          <li key={i} className={item.selected ? "applicable" : ""}>
-            <button className="finding" onClick={() => inspect(item.passage)}>
-              <span className="step">{i + 1}</span>
-              <span className="finding-body">
-                <small>{item.label}</small>
-                {item.effective && (
-                  <small>
-                    {item.selected ? "Selected · " : ""}
-                    {item.effective}
-                    {item.expires ? " — " + item.expires : ""}
-                    {item.version != null ? " · v" + item.version : ""}
-                  </small>
-                )}
-                {item.value}
-              </span>
-              <small className="finding-source">
-                <FileText />
-                {item.passage.source} · p. {item.passage.page}
-              </small>
+    <section className={"findings " + data.status} data-tool={mode}>
+      <div className="finding-heading">
+        <strong>{statuses[data.status]}</strong>
+        {Icon && data.items.length > 0 && (
+          <div role="group" aria-label="Evidence view" className="view-choice">
+            <button aria-pressed={!visual} onClick={() => setVisual(false)}>
+              List
             </button>
-            {item.header && (
-              <button
-                className="citation"
-                onClick={() => inspect(item.header!)}
-              >
-                View date source · p. {item.header.page}
+            <button aria-pressed={visual} onClick={() => setVisual(true)}>
+              <Icon />
+              {view}
+            </button>
+          </div>
+        )}
+      </div>
+      {data.status !== "connected" && <p>{data.summary}</p>}
+      {visual ? (
+        <EvidenceVisual
+          mode={mode}
+          asOf={asOf}
+          items={data.items}
+          inspect={inspect}
+        />
+      ) : (
+        <ol>
+          {data.items.map((item, i) => (
+            <li key={i} className={item.selected ? "applicable" : ""}>
+              <button className="finding" onClick={() => inspect(item.passage)}>
+                <span className="step">{i + 1}</span>
+                <span className="finding-body">
+                  <small>{item.label}</small>
+                  {item.effective && (
+                    <small>
+                      {item.selected ? "Selected · " : ""}
+                      {item.effective}
+                      {item.expires ? " — " + item.expires : ""}
+                      {item.version != null ? " · v" + item.version : ""}
+                    </small>
+                  )}
+                  {item.value}
+                </span>
+                <small className="finding-source">
+                  <FileText />
+                  {item.passage.source} · p. {item.passage.page}
+                </small>
               </button>
-            )}
-          </li>
-        ))}
-      </ol>
+              {item.header && (
+                <button
+                  className="citation"
+                  onClick={() => inspect(item.header!)}
+                >
+                  View date source · p. {item.header.page}
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
 }

@@ -240,7 +240,15 @@ export function ResponseView({
               </small>
             )}
           </h3>
-          {analysis && <Findings data={analysis} inspect={inspect} />}
+          {analysis && (
+            <Findings
+              key={answerId}
+              mode={turn.mode}
+              asOf={filters?.as_of}
+              data={analysis}
+              inspect={inspect}
+            />
+          )}
           {answer?.context_label && (
             <details className="context-detail">
               <summary>Used context · {answer.context_label}</summary>
