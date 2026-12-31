@@ -1,9 +1,9 @@
-# KREVENTIQ workspace · Phase 8
+# KREVENTIQ workspace
 
 Start with the [local API prerequisites](../README.md#local-api). From the repository root, run the backend in one PowerShell terminal.
 
 ```powershell
-.\.venv\Scripts\python.exe api.py
+.\.venv\Scripts\python.exe backend/api.py
 ```
 
 In a second terminal, use Node.js with npm (tested with Node 26).
@@ -19,7 +19,7 @@ Open [the workspace](http://127.0.0.1:5173). The client connects directly to the
 ## Try the workflow
 
 1. Choose **Library hours** and press Enter. Select the numbered citation to inspect the passage and open the PDF page. Browser PDF support varies.
-2. Switch to **Search** for ranked passages. Chat sends only the current question to the model. Each mode uses the shared local index.
+2. Switch to **Search** for ranked passages. Chat can use earlier citations for follow-ups. Each mode uses the shared local index.
 3. Use **Documents** to inspect chunks or upload a text PDF up to 10 MiB. Removing an upload deletes its file and index entries. The sample files are protected.
 4. Up to 30 conversations, including retrieved text, persist in this browser’s local storage. Delete conversations separately to clear their excerpts after removing a PDF. The evidence panel checks the saved excerpt against the current index before offering PDF links.
 

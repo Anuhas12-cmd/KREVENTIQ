@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from math import log1p
 import re
+from unicodedata import normalize
 
 
 STOP_WORDS = set("""
@@ -14,7 +15,7 @@ STOP_WORDS = set("""
 
 def terms(text):
     # Keep hyphenated words together so "e-books" and "books" stay distinct.
-    words = re.findall(r"\w+(?:-\w+)*", text.casefold().replace("ebooks", "e-books"))
+    words = re.findall(r"\w+(?:-\w+)*", normalize("NFKC", text).casefold().replace("\u2010", "-").replace("ebooks", "e-books"))
     return [word for word in words if word not in STOP_WORDS]
 
 

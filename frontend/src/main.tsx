@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  hosted,
   findings,
   type Rating,
   type Turn,
@@ -659,7 +660,11 @@ function App() {
           </div>
           <footer>
             <span className={docs ? "dot" : "dot offline"} />
-            {docs ? "Local workspace" : "API unavailable"}
+            {docs
+              ? hosted
+                ? "Hosted workspace"
+                : "Local workspace"
+              : "API unavailable"}
           </footer>
         </aside>
       )}
@@ -1103,7 +1108,9 @@ function App() {
             {mode === "chat" && context?.kind === "follow_up"
               ? "Use [1] or [2] to refer to a specific citation. "
               : ""}
-            Check answers against the cited pages.
+            {hosted
+              ? "Hosted chat sends questions and selected excerpts to Groq. Use public documents only."
+              : "Check answers against the cited pages."}
           </small>
         )}
       </main>

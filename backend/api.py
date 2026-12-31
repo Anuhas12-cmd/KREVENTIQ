@@ -1,6 +1,9 @@
-"""KREVENTIQ HTTP interface. Run python api.py for local development."""
+"""KREVENTIQ HTTP interface. Run python backend/api.py for local development."""
 
 import asyncio
+import os
+import secrets
+import base64
 from contextlib import asynccontextmanager
 from datetime import date
 import json
@@ -20,7 +23,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from api_library import Library, MAX_BYTES
 from conversation import ChatContext
-from local_postgres import ROOT, database
+from local_postgres import HOSTED, ROOT, database
 from process_documents import DOCUMENTS, OUTPUT, EXTENSIONS
 from telemetry import Telemetry
 from tool_benchmark import benchmark_tools
@@ -92,6 +95,7 @@ class Citation(Passage):
 class Answer(BaseModel):
     status: Literal["answered", "comparison", "insufficient_evidence"]
     answer: str
+    support: Literal["quoted", "partial", "insufficient"] | None = None
     citations: list[Citation]
     context_label: str | None = None
     resolved_question: str | None = None
@@ -136,26 +140,51 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         except Timeout as exc:
             raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
 
-    app = FastAPI(title="KREVENTIQ", version="0.24.0", lifespan=lifespan,
+    app = FastAPI(title="KREVENTIQ", version="1.0.0", lifespan=lifespan,
                   description="Local document search and cited chat. Start with the sample question below.")
     origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
                for port in (5173, 8000)]
+    hosts = ["localhost", "127.0.0.1", "testserver"]
+    if HOSTED:
+        origin = os.environ["WEB_ORIGIN"].rstrip("/")
+        password = os.environ["WORKSPACE_PASSWORD"]
+        if len(password) < 24 or not origin.startswith("https://"):
+            raise RuntimeError("Configure HTTPS and a private workspace password of at least 24 characters.")
+        origins = [origin]
+        hosts = [os.environ["RENDER_EXTERNAL_HOSTNAME"]]
+        credential = b"Basic " + base64.b64encode(("owner:" + password).encode())
     app.add_middleware(CORSMiddleware, allow_origins=origins,
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
+    @app.exception_handler(Exception)
+    async def request_failure(request: Request, exc: Exception):
+        logging.error("Request failed (%s)", type(exc).__name__)
+        return JSONResponse({"detail": "Unable to complete the request. Please retry."},
+                            status_code=500, headers={"Cache-Control": "no-store"})
 
     @app.middleware("http")
     async def local_requests(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin and origin not in origins:
             return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+        if HOSTED and request.url.path != "/health":
+            if not secrets.compare_digest(request.headers.get("authorization", "").encode(), credential):
+                return JSONResponse({"detail": "Sign in to your workspace."}, status_code=401,
+                                    headers={"WWW-Authenticate": 'Basic realm="KREVENTIQ"', "Cache-Control": "no-store"})
+            if request.method in {"POST", "DELETE"} and not origin:
+                return JSONResponse({"detail": "Missing origin"}, status_code=403)
         if request.method == "POST":
             length = request.headers.get("content-length", "")
             if not length.isdecimal():
                 return JSONResponse({"detail": "Content-Length required"}, status_code=411)
             if int(length) > MAX_BYTES + 65536:
                 return JSONResponse({"detail": "Request too large"}, status_code=413)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.get("/", include_in_schema=False)
     def home():

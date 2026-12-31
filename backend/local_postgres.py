@@ -1,4 +1,4 @@
-"""A private, on-demand PostgreSQL cluster for one local Windows checkout."""
+"""Use the private Windows cluster by default or a dedicated hosted database."""
 
 import hashlib
 import os
@@ -9,14 +9,17 @@ import socket
 import subprocess
 
 from filelock import FileLock
-import pgserver
+
 import psycopg
 from pgvector.psycopg import register_vector
 
 
-BIN = Path(pgserver.__file__).parent / "pginstall" / "bin"
-PROJECT = hashlib.sha256(str(Path(__file__).resolve().parent).encode()).hexdigest()[:12]
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "KREVENTIQ" / "postgres-16" / PROJECT
+HOSTED = os.getenv("KREVENTIQ_HOSTED") == "1"
+if not HOSTED:
+    import pgserver
+    BIN = Path(pgserver.__file__).parent / "pginstall" / "bin"
+PROJECT = hashlib.sha256(str(Path(__file__).resolve().parents[1]).encode()).hexdigest()[:12]
+ROOT = Path(os.environ.get("LOCALAPPDATA", "/tmp")) / "KREVENTIQ" / "postgres-16" / PROJECT
 
 
 def run(root, tool, *args):
@@ -29,6 +32,13 @@ def run(root, tool, *args):
 def database(root=ROOT):
     """Keep the files across sessions. Only listen on loopback while in use."""
     root.mkdir(parents=True, exist_ok=True)
+    if HOSTED:
+        with psycopg.connect(os.environ["DATABASE_URL"], sslmode="verify-full",
+                              sslrootcert="system", autocommit=True, connect_timeout=15) as db:
+            db.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            register_vector(db)
+            yield db
+        return
     with FileLock(root / "session.lock", timeout=5):
         password = root / "password"
         if not (root / "data/PG_VERSION").exists():

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: kreventiq-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: WORKSPACE_PASSWORD
+        generateValue: true
+      - key: WEB_ORIGIN
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

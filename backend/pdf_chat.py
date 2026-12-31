@@ -10,7 +10,7 @@ from lexical import keywords
 
 
 def load_chunks():
-    data = (FOLDER / "chunks.json").read_text(encoding="utf-8")
+    data = (FOLDER / "data/chunks.json").read_text(encoding="utf-8")
     return json.loads(data)
 
 
@@ -117,7 +117,7 @@ def chat(search=None, chunks=None, hybrid=False):
                 print(reason)
                 continue
             if model is None:
-                model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
+                model = Llama(model_path=str(FOLDER / ".models/model.gguf"), n_ctx=1024, verbose=False)
             try:
                 answer(model, question, matches, citation)
             except ValueError as error:
@@ -138,7 +138,7 @@ def chat(search=None, chunks=None, hybrid=False):
         prompt = augment(question, chunk)
         print("\nPrompt sent to the local model:\n", prompt, sep="")
         if model is None:
-            model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
+            model = Llama(model_path=str(FOLDER / ".models/model.gguf"), n_ctx=1024, verbose=False)
         try:
             response = generate(model, prompt)
         except ValueError as error:

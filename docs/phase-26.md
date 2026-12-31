@@ -24,4 +24,4 @@ The answer groups existing tool findings without a second language model call. I
 
 ## Checks
 
-Run `python -m unittest test_api.ApiTests.test_combined` from the repository with the virtual environment active. With the API running, run `npm test -- combined.spec.ts` from `frontend`.
+Run `python -m unittest tests.test_api.ApiTests.test_combined` from the repository with the virtual environment active. With the API running, run `npm test -- combined.spec.ts` from `frontend`.

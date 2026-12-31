@@ -12,7 +12,7 @@ from clean_text import clean_pages
 from chunk_text import split_by_words
 
 DOCUMENTS = FOLDER / "documents"
-OUTPUT = FOLDER / "chunks.json"
+OUTPUT = FOLDER / "data/chunks.json"
 
 
 EXTENSIONS = {".pdf", ".docx", ".md", ".markdown", ".txt"}

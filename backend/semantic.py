@@ -1,6 +1,7 @@
 """Local English embeddings and exact cosine search over the current passages."""
 
 import hashlib
+import os
 from pathlib import Path
 from urllib.request import urlretrieve
 
@@ -9,7 +10,7 @@ import onnxruntime as ort
 from tokenizers import Tokenizer
 
 
-MODELS = Path(__file__).parent / ".models"
+MODELS = Path(__file__).resolve().parents[1] / ".models"
 BASE = "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/"
 FILES = {
     "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
@@ -52,19 +53,28 @@ def setup():
         download(BASE, remote, path, digest)
 
 
+def inference_session(path):
+    options = ort.SessionOptions()
+    if os.getenv("KREVENTIQ_HOSTED") == "1":
+        options.intra_op_num_threads = 1
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+    return ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
+
+
 class Encoder:
     def __init__(self):
         self.tokenizer = Tokenizer.from_file(str(MODELS / "tokenizer.json"))
         self.tokenizer.enable_padding()
         self.tokenizer.enable_truncation(max_length=512)
-        self.model = ort.InferenceSession(str(MODELS / "model.onnx"),
-                                          providers=["CPUExecutionProvider"])
+        self.model = inference_session(MODELS / "model.onnx")
 
     def encode(self, texts):
         """Read BGE's first token vector for each text and scale it to unit length."""
         batches = []
-        for start in range(0, len(texts), 16):
-            tokens = self.tokenizer.encode_batch(texts[start:start + 16])
+        size = 1 if os.getenv("KREVENTIQ_HOSTED") == "1" else 16
+        for start in range(0, len(texts), size):
+            tokens = self.tokenizer.encode_batch(texts[start:start + size])
             inputs = {
                 "input_ids": np.array([t.ids for t in tokens], dtype=np.int64),
                 "attention_mask": np.array([t.attention_mask for t in tokens], dtype=np.int64),

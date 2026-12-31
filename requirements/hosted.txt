@@ -1,0 +1,6 @@
+-r requirements-api.txt
+-r requirements-semantic.txt
+pymupdf==2.3
+filelock==3.29.0
+psycopg[binary]==3.3.11
+pgvector==0.5.1

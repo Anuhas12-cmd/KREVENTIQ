@@ -340,6 +340,20 @@ export function ResponseView({
                   );
                 })}
               </p>
+              {answer.support && answer.support !== "insufficient" && (
+                <div className="support-note">
+                  <strong>
+                    {answer.support === "quoted"
+                      ? "Direct excerpt"
+                      : "Generated answer"}
+                  </strong>
+                  <span>
+                    {answer.support === "quoted"
+                      ? "Wording matches the cited text."
+                      : "Basic evidence checks passed. Verify the meaning in the source."}
+                  </span>
+                </div>
+              )}
               <div className="sources flex flex-wrap gap-2 mt-4">
                 {answer.citations.map((c) => (
                   <button

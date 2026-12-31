@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pymupdf
 
-FOLDER = Path(__file__).parent
-PDF = FOLDER / "moonleaf.pdf"
+FOLDER = Path(__file__).resolve().parents[1]
+PDF = FOLDER / "data/moonleaf.pdf"
 
 
 def extract_pages(path, *, ocr_pages=None):

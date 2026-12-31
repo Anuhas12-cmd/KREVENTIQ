@@ -255,6 +255,39 @@ class ApiTests(unittest.TestCase):
         self.assertFalse((self.folder / "failed.pdf").exists())
         self.assertEqual(self.snapshot.read_bytes(), initial)
 
+    def test_hosted_restore(self):
+        library = self.app.state.library
+        with patch("api_library.HOSTED", True):
+            library.restore_uploads()
+            data = b"Public sample for persistence."
+            self.assertEqual(self.upload("restore.txt", data).status_code, 201)
+            try:
+                path = self.folder / "restore.txt"
+                path.unlink()
+                library.restore_uploads()
+                self.assertEqual(path.read_bytes(), data)
+            finally:
+                self.client.delete("/api/documents/restore.txt")
+
+    def test_rank_cache(self):
+        library = self.app.state.library
+        q = "How many books may I borrow at a time?"
+        with patch.object(library.search, "rank", wraps=library.search.rank) as rank:
+            first = library.rank(q)
+            self.assertTrue(first)
+            first[0][1]["text"] = "changed"
+            self.assertNotEqual(library.rank(q)[0][1]["text"], "changed")
+            library.rank(q, ["moonleaf.pdf"])
+            self.assertEqual(rank.call_count, 2)
+            self.assertEqual(self.upload("new-cache.txt", b"Library reading room.").status_code, 201)
+            try:
+                library.rank(q)
+                self.assertEqual(rank.call_count, 3)
+            finally:
+                self.client.delete("/api/documents/new-cache.txt")
+            library.rank(q)
+            self.assertEqual(rank.call_count, 4)
+
     def test_combined(self):
         url = "/api/analyze/combined"
         body = dict(question="As of 2024-05-01, do book and e-book limits conflict and how are members connected to the waiting list?",
@@ -293,7 +326,7 @@ class ApiTests(unittest.TestCase):
             return query("chronos", "What was the book limit?", as_of=day)
 
         self.assertEqual(past("2024-01-01")["status"], "unknown")
-        files = sorted((Path(__file__).parent / "docs/samples").glob("moonleaf-policy-v*.pdf"))
+        files = sorted((Path(__file__).resolve().parents[1] / "docs/samples").glob("moonleaf-policy-v*.pdf"))
         self.assertEqual(len(files), 2)
         try:
             for pdf in files:

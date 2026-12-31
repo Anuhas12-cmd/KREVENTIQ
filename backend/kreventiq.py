@@ -4,12 +4,12 @@ from pathlib import Path
 
 from llama_cpp import Llama
 
-FOLDER = Path(__file__).parent
+FOLDER = Path(__file__).resolve().parents[1]
 
 
 def retrieve(question):
     """Search the notes for a topic phrase, ignoring capital letters."""
-    notes = (FOLDER / "notes.txt").read_text(encoding="utf-8")
+    notes = (FOLDER / "data/notes.txt").read_text(encoding="utf-8")
     for line in notes.splitlines():
         if not line.strip():
             continue
@@ -42,7 +42,7 @@ def generate(model, prompt):
 def main():
     print("KREVENTIQ | Try asking 'What are the library hours?'")
     print("Topics: library hours, borrowing limit, study rooms. Type exit to quit.")
-    model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
+    model = Llama(model_path=str(FOLDER / ".models/model.gguf"), n_ctx=1024, verbose=False)
 
     while True:
         question = input("\nYou: ").strip()

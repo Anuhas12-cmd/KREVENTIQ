@@ -2,6 +2,10 @@
 *.gguf
 __pycache__/
 .env
+.env.*
+.vercel/
+*.log
+data/local-previews/
 .models/
 chunks.json
 documents/*

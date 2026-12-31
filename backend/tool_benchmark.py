@@ -12,7 +12,7 @@ BOOKS = "moonleaf.pdf"
 DIGITAL = "digital_guide.pdf"
 SOURCES = [BOOKS, DIGITAL]
 VERSIONS = ["moonleaf-policy-v1.pdf", "moonleaf-policy-v2.pdf"]
-SAMPLES = Path(__file__).resolve().parent / "docs" / "samples"
+SAMPLES = Path(__file__).resolve().parents[1] / "docs" / "samples"
 
 
 @dataclass(frozen=True)

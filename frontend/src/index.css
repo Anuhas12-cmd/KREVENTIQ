@@ -1931,3 +1931,18 @@ dialog.test-editor {
 .tool-answer summary:hover {
   color: var(--primary);
 }
+
+.support-note {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--secondary);
+}
+.support-note strong {
+  color: var(--primary);
+  font-weight: 550;
+}

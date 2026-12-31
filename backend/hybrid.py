@@ -4,11 +4,11 @@ from collections import Counter
 import re
 
 import numpy as np
-import onnxruntime as ort
+import os
 from tokenizers import Tokenizer
 
 from lexical import BM25, keywords
-from semantic import MIN_SCORE, MODELS, download, setup
+from semantic import MIN_SCORE, MODELS, download, setup, inference_session
 
 BASE = "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/233902d25c440f23af6f7d6e94d2946bac0bee0a/"
 DIGEST = "5d3e70fd0c9ff14b9b5169a51e957b7a9c74897afd0a35ce4bd318150c1d4d4a"
@@ -40,9 +40,11 @@ class Reranker:
         self.tokenizer = Tokenizer.from_file(str(MODELS / "tokenizer.json"))
         self.tokenizer.enable_padding()
         self.tokenizer.enable_truncation(max_length=512)
-        self.session = ort.InferenceSession(str(MODEL), providers=["CPUExecutionProvider"])
+        self.session = inference_session(MODEL)
 
     def score(self, question, candidates):
+        if os.getenv("KREVENTIQ_HOSTED") == "1" and len(candidates) > 1:
+            return [self.score(question, [row])[0] for row in candidates]
         pairs = [(question, chunk["text"]) for _, chunk in candidates]
         batch = self.tokenizer.encode_batch(pairs)
         inputs = {

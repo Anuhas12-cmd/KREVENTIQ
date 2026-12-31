@@ -1,5 +1,6 @@
 """Shared retrieval state for the single-user local API."""
 
+from collections import OrderedDict
 import hashlib
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 import pymupdf
 from fastapi import HTTPException
-from llama_cpp import Llama
+from local_postgres import HOSTED
 
 from conversation import focused_quote, resolve, subject
 from evidence import choose, comparison_preview, generate_draft, pack, stream_draft, supported_lines
@@ -53,10 +54,23 @@ class Library:
         db.execute("ALTER TABLE api_uploads ADD COLUMN IF NOT EXISTS ocr_pages integer NOT NULL DEFAULT 0")
         dense = VectorSearch(db, self.encoder)
         self.chunks = dense.passages()
+        if HOSTED:
+            self.restore_uploads()
         self.intelligence = Index(self.chunks)
         self._selection = None
         self.search = HybridSearch(dense, self.chunks)
         self.model = None
+        self._ranked = OrderedDict()
+
+    def restore_uploads(self):
+        """Rebuild disposable hosted files from the same transaction as the vectors."""
+        self.db.execute("ALTER TABLE api_uploads ADD COLUMN IF NOT EXISTS original bytea")
+        for name, checksum, data in self.db.execute("SELECT source, digest, original FROM api_uploads"):
+            if (Path(name).name != name or name.startswith(".") or not data
+                    or digest(data) != checksum):
+                raise ValueError("Invalid stored original")
+            (self.folder / name).write_bytes(data)
+        self.snapshot.write_text(json.dumps(self.chunks, ensure_ascii=False), encoding="utf-8")
 
     def documents(self):
         managed = dict(self.db.execute("SELECT source,ocr_pages FROM api_uploads"))
@@ -111,6 +125,8 @@ class Library:
                     if data is not None:
                         self.db.execute("INSERT INTO api_uploads (source,digest,ocr_pages) VALUES (%s,%s,%s)",
                                         (name, digest(data), len(ocr_pages)))
+                        if HOSTED:
+                            self.db.execute("UPDATE api_uploads SET original=%s WHERE source=%s", (data, name))
                         staged.rename(target)
                     else:
                         self.db.execute("DELETE FROM api_uploads WHERE source=%s", (name,))
@@ -127,6 +143,7 @@ class Library:
                 if replaced:
                     self.snapshot.write_bytes(original)
                 raise
+            self._ranked.clear()
             self.chunks = rows
             self.intelligence = intelligence
             self._selection = None
@@ -147,9 +164,23 @@ class Library:
 
     def rank(self, question, sources=None):
         _, lexical, _ = self.scope(sources)
-        return self.search.rank(question, sources=sources, lexical_index=lexical)
+        # One library instance per worker. The API lock serializes edits and reads.
+        key = (question, frozenset(sources) if sources is not None else None)
+        if key not in self._ranked:
+            ranked = self.search.rank(question, sources=sources, lexical_index=lexical)
+            self._ranked[key] = tuple(ranked)
+            if len(self._ranked) > 128:
+                self._ranked.popitem(last=False)
+        self._ranked.move_to_end(key)
+        return [(score, dict(passage)) for score, passage in self._ranked[key]]
 
     def ask(self, question, on_word=None, cancelled=lambda: False, *, context=None, sources=None):
+        from grounding import validate_answer
+
+        result = self._answer(question, on_word, cancelled, context=context, sources=sources)
+        return validate_answer(result) if result is not None else None
+
+    def _answer(self, question, on_word, cancelled, *, context, sources):
         passages, _, _ = self.scope(sources)
         if context and sources is not None and any(r.source not in sources for r in context.references):
             raise HTTPException(409, "The previous citation is outside your selected sources.")
@@ -182,18 +213,25 @@ class Library:
             if quote:
                 return dict(status="answered", answer=f"[1] {quote}",
                             citations=[dict(id=1, **matches[0])], **info)
-        if self.model is None:
-            self.model = Llama(model_path=str(FOLDER / "model.gguf"), n_ctx=1024, verbose=False)
-        kept, tokens = pack(self.model, question, matches)
-        if len(kept) != len(matches):
-            raise HTTPException(422, "Question and evidence exceed the context window.")
+        if HOSTED:
+            from hosted import generate
+            kept = matches
+            words = generate(question, kept, cancelled)
+        else:
+            if self.model is None:
+                from llama_cpp import Llama
+                self.model = Llama(model_path=str(FOLDER / ".models/model.gguf"), n_ctx=1024, verbose=False)
+            kept, tokens = pack(self.model, question, matches)
+            if len(kept) != len(matches):
+                raise HTTPException(422, "Question and evidence exceed the context window.")
+            words = stream_draft(self.model, tokens, cancelled) if on_word else None
         if on_word is None:
-            draft = generate_draft(self.model, tokens)
+            draft = "".join(words) if HOSTED else generate_draft(self.model, tokens)
         else:
             draft = ""
             preview = True
             quote = comparison_preview(kept) if len(kept) > 1 else None
-            for word in stream_draft(self.model, tokens, cancelled):
+            for word in words:
                 draft += word
                 # Never preview invented numbers or model-generated citations.
                 # For comparisons only show text copied in source order.

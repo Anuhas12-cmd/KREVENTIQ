@@ -18,8 +18,8 @@ PDF preview is still available. For other formats, open the citation to read the
 After the existing model and database setup, run these commands from the project root before starting the API.
 
 ```powershell
-uv pip install -r requirements-api.txt
-.\.venv\Scripts\python.exe setup_ocr.py
+uv pip install -r requirements/requirements-api.txt
+.\.venv\Scripts\python.exe backend/setup_ocr.py
 ```
 
 The setup script downloads and verifies the [Tesseract English language data](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0) in the ignored `.models` directory. PyMuPDF performs recognition locally. Uploading a file never triggers a model download.

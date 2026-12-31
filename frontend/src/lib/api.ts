@@ -1,4 +1,7 @@
-const root = "http://127.0.0.1:8000/api";
+export const hosted =
+  typeof window !== "undefined" &&
+  !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+const root = hosted ? "/api" : "http://127.0.0.1:8000/api";
 export type Doc = {
   source: string;
   indexed_pages: number;
@@ -13,6 +16,7 @@ export type Passage = {
   text: string;
 };
 export type Answer = {
+  support?: "quoted" | "partial" | "insufficient";
   context_label?: string;
   resolved_question?: string;
   answer: string;
@@ -150,7 +154,9 @@ export class ApiError extends Error {
 async function response(path: string, init?: RequestInit) {
   const res = await fetch(root + path, init).catch(() => {
     throw new Error(
-      "Cannot reach KREVENTIQ. Start python api.py on port 8000 and try again.",
+      hosted
+        ? "The hosted workspace is starting or unavailable. Retry in a minute."
+        : "Cannot reach KREVENTIQ. Start python backend/api.py on port 8000 and try again.",
     );
   });
   if (!res.ok) {

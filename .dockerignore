@@ -1,0 +1,14 @@
+**
+!backend/
+!backend/*.py
+!requirements/
+!requirements/*.txt
+!scripts/
+!scripts/prepare_cloud.py
+!documents/
+!documents/moonleaf.pdf
+!documents/digital_guide.pdf
+!docs/
+!docs/samples/
+!docs/samples/moonleaf-policy-v*.pdf
+**/__pycache__

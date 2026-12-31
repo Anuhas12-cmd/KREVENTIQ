@@ -19,6 +19,8 @@
   <a href="#chunking-experiment">Chunking</a> ·
   <a href="#three-rag-systems">Three RAG systems</a> ·
   <a href="#architecture">Architecture</a> ·
+  <a href="#project-layout">Layout</a> ·
+  <a href="docs/deployment.md">Deployment</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#faq">FAQ</a>
 </p>
@@ -72,10 +74,10 @@ git clone https://github.com/Anuhas12-cmd/KREVENTIQ.git
 cd KREVENTIQ
 uv venv --python 3.12 .venv
 uv pip install pymupdf==2.3
-.\.venv\Scripts\python.exe process_documents.py
+.\.venv\Scripts\python.exe backend/process_documents.py
 ```
 
-The two sample PDFs produce **four pages and five chunks**. Open `chunks.json` and look for this passage.
+The two sample PDFs produce **four pages and five chunks**. Open `data/chunks.json` and look for this passage.
 
 ```json
 {
@@ -86,7 +88,7 @@ The two sample PDFs produce **four pages and five chunks**. Open `chunks.json` a
 }
 ```
 
-For the command-line workflow, add a text PDF, TXT or Markdown file to [documents/](documents/) and rerun the command. DOCX requires the API dependencies. Each run replaces `chunks.json`. The script reports unreadable files and pages without extractable text. For scanned PDFs, follow the [English OCR setup](docs/phase-24.md) first. The cleaner recognizes the sample handbook's headers and footers, so inspect the output for other layouts.
+For the command-line workflow, add a text PDF, TXT or Markdown file to [documents/](documents/) and rerun the command. DOCX requires the API dependencies. Each run replaces `data/chunks.json`. The script reports unreadable files and pages without extractable text. For scanned PDFs, follow the [English OCR setup](docs/phase-24.md) first. The cleaner recognizes the sample handbook's headers and footers, so inspect the output for other layouts.
 
 <details>
 <summary><b>2. Add hybrid search and local chat · about 716 MB of models</b></summary>
@@ -95,9 +97,9 @@ For the command-line workflow, add a text PDF, TXT or Markdown file to [document
 The Windows setup includes PostgreSQL and pgvector. No separate database installation or Docker setup is required. First, download the embedding model and reranker, then build the index.
 
 ```powershell
-uv pip install -r requirements-semantic.txt -r requirements-db.txt
-.\.venv\Scripts\python.exe hybrid.py
-.\.venv\Scripts\python.exe vector_store.py
+uv pip install -r requirements/requirements-semantic.txt -r requirements/requirements-db.txt
+.\.venv\Scripts\python.exe backend/hybrid.py
+.\.venv\Scripts\python.exe backend/vector_store.py
 ```
 
 With the sample PDFs, the first run prints `Embedded 5 | Reused 0 | Removed 0`. Run the last command again to check that the index persists. You should see `Embedded 0 | Reused 5 | Removed 0`.
@@ -106,9 +108,9 @@ Next, install the CPU runtime and download the [Qwen2.5 0.5B Instruct GGUF model
 
 ```powershell
 uv pip install --only-binary :all: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.21
-curl.exe -fLsS --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o model.gguf
-if ((Get-FileHash model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db') { throw 'Model verification failed' }
-.\.venv\Scripts\python.exe pdf_chat.py
+curl.exe -fLsS --retry 2 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf -o .models/model.gguf
+if ((Get-FileHash .models/model.gguf).Hash -ne '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db') { throw 'Model verification failed' }
+.\.venv\Scripts\python.exe backend/pdf_chat.py
 ```
 
 Run the question from the [demo](#demo). Type `exit` to quit. If the model reports a smaller context window, the demo intentionally uses 1,024 tokens.
@@ -134,8 +136,8 @@ The workspace saves conversations in this browser. Download a [Markdown report](
 Complete both quick start steps first. Type `exit` in the terminal chatbot before starting FastAPI. The CLI and API share one database lock. Run a single worker.
 
 ```powershell
-uv pip install -r requirements-api.txt
-.\.venv\Scripts\python.exe api.py
+uv pip install -r requirements/requirements-api.txt
+.\.venv\Scripts\python.exe backend/api.py
 ```
 
 Open [interactive API docs](http://127.0.0.1:8000/docs) or use a second PowerShell window.
@@ -178,7 +180,9 @@ For the full suite, install the API dependencies and models first. The integrati
 
 ## Evidence and citations
 
-[The evidence layer](evidence.py) handles both PostgreSQL and in-memory semantic chat. The keyword mode remains a Phase 2 baseline.
+The [support check](backend/grounding.py) distinguishes **Direct excerpt** from **Generated answer**. Generated text passes basic checks for shared terms, numbers and units. Unsupported drafts can be withheld. These labels describe evidence, and do not measure the probability that an answer is correct.
+
+[The evidence layer](backend/evidence.py) handles both PostgreSQL and in-memory semantic chat. The keyword mode remains a Phase 2 baseline.
 
 - **Selection.** English cues like “compare” or “and” allow multiple passages. The selector removes exact duplicates, favors new query terms and can include another closely ranked document. It can miss evidence outside the top three.
 - **Context.** The program tokenizes the actual Qwen prompt and reserves 160 of its 1,024 tokens for output. If the chosen evidence cannot fit together, it asks for a narrower question.
@@ -187,16 +191,16 @@ For the full suite, install the API dependencies and models first. The integrati
 
 ## Persistent search
 
-[vector_store.py](vector_store.py) indexes the latest `chunks.json` in PostgreSQL 16 with pgvector. The first sample run embeds five passages. A second run reuses all five. Each row stores its document name, page, chunk number, text, content hash, encoder version and 384-dimensional vector.
+[vector_store.py](backend/vector_store.py) indexes the latest `data/chunks.json` in PostgreSQL 16 with pgvector. The first sample run embeds five passages. A second run reuses all five. Each row stores its document name, page, chunk number, text, content hash, encoder version and 384-dimensional vector.
 
-**For everyday use**, start chat with `.\.venv\Scripts\python.exe pdf_chat.py`. The saved index survives restarts.
+**For everyday use**, start chat with `.\.venv\Scripts\python.exe backend/pdf_chat.py`. The saved index survives restarts.
 
 **After changing PDFs**, exit chat and rebuild the JSON. Check for skipped files before running the indexer. It removes any passages missing from a nonempty snapshot.
 
 ```powershell
-.\.venv\Scripts\python.exe process_documents.py
-.\.venv\Scripts\python.exe vector_store.py
-.\.venv\Scripts\python.exe pdf_chat.py
+.\.venv\Scripts\python.exe backend/process_documents.py
+.\.venv\Scripts\python.exe backend/vector_store.py
+.\.venv\Scripts\python.exe backend/pdf_chat.py
 ```
 
 The indexer rejects empty snapshots to protect the last working index. Updated text and encoder changes trigger re-embedding. A failed sync rolls back the transaction.
@@ -208,9 +212,9 @@ The indexer rejects empty snapshots to protect the last working index. Updated t
 | `pdf_chat.py --memory` | Rebuilds vectors from JSON and compares every passage with NumPy. |
 | `pdf_chat.py --keyword` | Counts shared words in JSON without an embedding model. |
 
-The HNSW index supports approximate nearest-neighbor search. PostgreSQL may choose an exact scan for small collections. The [integration tests](test_vector_store.py) explicitly exercise the index and compare its top three results to exact search on the sample questions. Run all tests with `.\.venv\Scripts\python.exe -m unittest -v`.
+The HNSW index supports approximate nearest-neighbor search. PostgreSQL may choose an exact scan for small collections. The [integration tests](tests/test_vector_store.py) explicitly exercise the index and compare its top three results to exact search on the sample questions. Run all tests with `.\.venv\Scripts\python.exe -m unittest -v`.
 
-**Local development on Windows.** [local_postgres.py](local_postgres.py) starts a password-authenticated, loopback-only server on demand and stops it on normal exit. Run one database command at a time. The database, log and generated password stay under `%LOCALAPPDATA%\KREVENTIQ\postgres-16` in a folder keyed to the checkout path. Moving the checkout creates a separate index. The bundled PostgreSQL 16.2 and pgvector 0.6.2 are for this local exercise. Use a maintained server for deployment.
+**Local development on Windows.** [local_postgres.py](backend/local_postgres.py) starts a password-authenticated, loopback-only server on demand and stops it on normal exit. Run one database command at a time. The database, log and generated password stay under `%LOCALAPPDATA%\KREVENTIQ\postgres-16` in a folder keyed to the checkout path. Moving the checkout creates a separate index. The bundled PostgreSQL 16.2 and pgvector 0.6.2 are for this local exercise. Use a maintained server for deployment.
 
 ## Hybrid retrieval
 
@@ -223,12 +227,12 @@ The reranker adds CPU work and BM25 keeps passage text in RAM. The weights were 
 
 ## Semantic search experiment
 
-[BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) encodes English text locally via ONNX Runtime. Run `hybrid.py` once to download and verify both retrieval models and their shared tokenizer. [Qwen](kreventiq.py) writes the response using the retrieved passage.
+[BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) encodes English text locally via ONNX Runtime. Run `hybrid.py` once to download and verify both retrieval models and their shared tokenizer. [Qwen](backend/kreventiq.py) writes the response using the retrieved passage.
 
 ```powershell
-.\.venv\Scripts\python.exe evaluate.py
+.\.venv\Scripts\python.exe backend/evaluate.py
 .\.venv\Scripts\python.exe -m unittest -v
-.\.venv\Scripts\python.exe pdf_chat.py --keyword
+.\.venv\Scripts\python.exe backend/pdf_chat.py --keyword
 ```
 
 | Sample check | Keyword | Semantic | Hybrid |
@@ -247,7 +251,7 @@ The comparison uses the in-memory sample vectors for both semantic and hybrid mo
 Can a search find **“5 books”** if the number and the noun land in different passages? Run this experiment after the PDF setup.
 
 ```powershell
-.\.venv\Scripts\python.exe overlap_demo.py
+.\.venv\Scripts\python.exe backend/overlap_demo.py
 ```
 
 The script splits the same 18 words from page 2 of the handbook four ways. Brackets mark words carried over from the previous passage.
@@ -282,9 +286,9 @@ The three tools share a retrieval index. Each uses different rules to interpret 
 
 ## Architecture
 
-The React workspace sends questions to FastAPI. BM25 and pgvector retrieve candidate passages, and a local reranker orders them. Chat uses Qwen for generation. The [intelligence tools](intelligence.py) check claims, policy dates and relationships against the selected documents. The diagram shows the core PDF and chat pipeline.
+The React workspace sends questions to FastAPI. BM25 and pgvector retrieve candidate passages, and a local reranker orders them. Chat uses Qwen for generation. The [intelligence tools](backend/intelligence.py) check claims, policy dates and relationships against the selected documents. The diagram shows the core PDF and chat pipeline.
 
-[![PDF ingestion saves passages to chunks.json. Local chat searches pgvector and sends selected passages and the question to Qwen.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
+[![PDF ingestion saves passages to data/chunks.json. Local chat searches pgvector and sends selected passages and the question to Qwen.](docs/assets/architecture.svg)](docs/assets/architecture.svg)
 
 - **PDF ingestion** keeps each passage on one page so its source stays traceable. A rule that continues onto the next page may lose context.
 - **Local chat** shows retrieval scores, token usage and numbered sources in semantic mode. After changing PDFs, rerun `process_documents.py` and `vector_store.py`, then restart `pdf_chat.py`.
@@ -294,26 +298,51 @@ The React workspace sends questions to FastAPI. BM25 and pgvector retrieve candi
 
 | Script | What to look for |
 | --- | --- |
-| [evidence.py](evidence.py) | Choose passages, budget tokens and bind answers to sources. |
-| [api.py](api.py) | FastAPI routes, typed requests and responses, and server lifecycle. |
-| [api_library.py](api_library.py) | Manage documents, refresh the index and return cited answers. |
-| [lexical.py](lexical.py) | Tokenize text and score BM25 postings. |
-| [hybrid.py](hybrid.py) | Fuse the two result lists and rerank candidates. |
-| [semantic.py](semantic.py) | Download the encoder, embed passages and rank by cosine similarity. |
-| [vector_store.py](vector_store.py) | Sync changed passages, build the HNSW index and retrieve the closest matches. |
-| [local_postgres.py](local_postgres.py) | Start and stop the local database while preserving its data. |
-| [evaluate.py](evaluate.py) | Compare three retrieval methods on labeled questions. |
-| [pdf_chat.py](pdf_chat.py) | Run the chat loop and format page references. |
-| [kreventiq.py](kreventiq.py) | Compare with the original notes chatbot and inspect the shared generation function. |
-| [read_pdf.py](read_pdf.py) | Extract text and preserve page numbers with PyMuPDF. |
-| [clean_text.py](clean_text.py) | Compare raw and cleaned handbook pages. |
-| [chunk_text.py](chunk_text.py) | Compare fixed word windows with one rule per chunk. |
-| [overlap_demo.py](overlap_demo.py) | See how a seven-word boundary separates “5” from “books” and how overlap restores the phrase. |
-| [process_documents.py](process_documents.py) | Process a folder, skip unreadable PDFs and write JSON. |
+| [evidence.py](backend/evidence.py) | Choose passages, budget tokens and bind answers to sources. |
+| [api.py](backend/api.py) | FastAPI routes, typed requests and responses, and server lifecycle. |
+| [api_library.py](backend/api_library.py) | Manage documents, refresh the index and return cited answers. |
+| [lexical.py](backend/lexical.py) | Tokenize text and score BM25 postings. |
+| [hybrid.py](backend/hybrid.py) | Fuse the two result lists and rerank candidates. |
+| [semantic.py](backend/semantic.py) | Download the encoder, embed passages and rank by cosine similarity. |
+| [vector_store.py](backend/vector_store.py) | Sync changed passages, build the HNSW index and retrieve the closest matches. |
+| [local_postgres.py](backend/local_postgres.py) | Start and stop the local database while preserving its data. |
+| [evaluate.py](backend/evaluate.py) | Compare three retrieval methods on labeled questions. |
+| [pdf_chat.py](backend/pdf_chat.py) | Run the chat loop and format page references. |
+| [kreventiq.py](backend/kreventiq.py) | Compare with the original notes chatbot and inspect the shared generation function. |
+| [read_pdf.py](backend/read_pdf.py) | Extract text and preserve page numbers with PyMuPDF. |
+| [clean_text.py](backend/clean_text.py) | Compare raw and cleaned handbook pages. |
+| [chunk_text.py](backend/chunk_text.py) | Compare fixed word windows with one rule per chunk. |
+| [overlap_demo.py](backend/overlap_demo.py) | See how a seven-word boundary separates “5” from “books” and how overlap restores the phrase. |
+| [process_documents.py](backend/process_documents.py) | Process a folder, skip unreadable PDFs and write JSON. |
 
-The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository root. The folder demo uses a separate copy alongside [digital_guide.pdf](documents/digital_guide.pdf).
+The single-document lessons use [moonleaf.pdf](data/moonleaf.pdf) in the data folder. The folder demo uses a separate copy alongside [digital_guide.pdf](documents/digital_guide.pdf).
 
 </details>
+
+## Project layout
+
+| Location | Contents |
+| --- | --- |
+| [backend/](backend/) | FastAPI, ingestion, retrieval, model generation, evidence checks and the original Python lessons |
+| [frontend/](frontend/) | React workspace, browser tests, report generation and retrieval CLI |
+| [tests/](tests/) | Python unit tests and integration tests with isolated databases |
+| [requirements/](requirements/) | Separate dependency lists for local development and hosted inference |
+| [documents/](documents/) | Sample guides and the local document library |
+| [data/](data/) | Introductory exercises and the generated passage snapshot |
+| [docs/](docs/) | Learning guides, diagrams, sample policies and reports |
+| [scripts/](scripts/) | Hosting utilities for the deployment image and Vercel routing |
+
+### Check a release
+
+With the local prerequisites installed, run the following from the repository root. The browser tests expect Chrome, a running API and the two bundled PDFs. Use a sample workspace because browser tests exercise upload, removal and feedback.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m unittest discover
+cd frontend
+npm ci
+npm run build
+npm test
+~~~
 
 ## Roadmap
 
@@ -334,20 +363,24 @@ The single-document lessons use [moonleaf.pdf](moonleaf.pdf) in the repository r
 | Index [Word, text, Markdown and scanned PDFs](docs/phase-24.md) | Complete |
 | [Route questions automatically](docs/phase-25.md) | Complete |
 | [Combine evidence from several tools in one answer](docs/phase-26.md) | Complete |
+| [27 · Check generated claims against their own citations](docs/phase-27.md) | Complete |
+| [28 · Cache ranked passages and normalize search terms](docs/phase-28.md) | Complete |
+| [29 · Protect hosted access and test the interface](docs/phase-29.md) | Complete |
+| [30 · Organize the repository and prepare cloud hosting](docs/deployment.md) | Local release ready, hosting pending |
 
 ## FAQ
 
 <details>
 <summary><b>Can I change an answer without retraining the model?</b></summary>
 
-Yes. For PDF chat, update your documents, rebuild the JSON, sync the index and restart chat. In the original `kreventiq.py` exercise, ask about the borrowing limit, change 5 to 7 in `notes.txt`, save, and ask again. The program rereads the file on every question. Restore 5 when finished.
+Yes. For PDF chat, update your documents, rebuild the JSON, sync the index and restart chat. In the original `kreventiq.py` exercise, ask about the borrowing limit, change 5 to 7 in `data/notes.txt`, save, and ask again. The program rereads the file on every question. Restore 5 when finished.
 
 </details>
 
 <details>
 <summary><b>Does my data leave my machine?</b></summary>
 
-After setup, the Python scripts process files and run inference locally. Git ignores the model, virtual environment, generated JSON and extra files under `documents/`. The sample PDFs and `notes.txt` are tracked. Keep private data out of those examples.
+In local mode, the Python scripts process files and run inference locally after setup. In the optional [hosted configuration](docs/deployment.md), Render processes uploads, Neon stores documents and vectors, and Groq receives questions and retrieved excerpts for generation. Use public sample material for hosting. Git ignores the model, virtual environment, generated JSON and extra files under `documents/`. The sample PDFs and `data/notes.txt` are tracked. Keep private data out of those examples.
 
 </details>
 
