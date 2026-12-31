@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { checkCitations, type Check } from "./lib/citations";
 import { AnswerComparison } from "./AnswerComparison";
+import { RetrievalTests, type TestEditor } from "./RetrievalTests";
 import {
   api,
   type Evaluation,
@@ -37,6 +38,7 @@ export function Insights({
   ...queue
 }: QueueProps & { loadFeedback: () => Promise<void> }) {
   const [metrics, setMetrics] = useState<Metrics>();
+  const editor = useRef<TestEditor>(null);
   const [evaluation, setEvaluation] = useState<Evaluation>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -107,7 +109,11 @@ export function Insights({
         <span>Useful {metrics?.feedback?.useful ?? "—"}</span>
         <span>Needs review {metrics?.feedback?.review ?? "—"}</span>
       </div>
-      <ReviewQueue {...queue} />
+      <ReviewQueue
+        {...queue}
+        createTest={(question) => editor.current?.add(question)}
+      />
+      <RetrievalTests ref={editor} inspect={queue.inspect} />
       <section className="benchmark">
         <div className="section-title">
           <div>
@@ -134,12 +140,13 @@ export function Insights({
   );
 }
 function ReviewQueue({
+  createTest,
   inspect,
   threads,
   feedback,
   openAnswer,
   toggleReview,
-}: QueueProps) {
+}: QueueProps & { createTest: (question: string) => void }) {
   const [done, setDone] = useState(false);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(5);
@@ -304,6 +311,12 @@ function ReviewQueue({
             onClick={() => setSelected(id + ":" + index)}
           >
             Compare answers
+          </button>
+          <button
+            className="pill"
+            onClick={() => createTest(answer.resolved_question || question)}
+          >
+            Create test
           </button>
           <button className="pill" onClick={() => toggleReview(id, index)}>
             {done ? "Reopen" : "Mark reviewed"}

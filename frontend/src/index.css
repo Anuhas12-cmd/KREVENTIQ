@@ -1415,3 +1415,92 @@ dialog.answer-comparison {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.retrieval-tests {
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.test-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.test-actions small {
+  color: var(--secondary);
+}
+.test-actions .pill {
+  max-width: 100%;
+  text-align: left;
+}
+.test-actions .pill:has(svg),
+.test-row [data-result="Pass"] {
+  color: var(--primary);
+}
+.test-row {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  grid-template-columns: minmax(0, 1fr);
+}
+.test-row strong {
+  font-weight: 500;
+}
+.test-row b,
+.test-row span {
+  font-size: 13px;
+  color: var(--secondary);
+}
+.test-row [data-result="Miss"] {
+  color: #ffc28c;
+}
+.test-row [data-result="Error"] {
+  color: #f09181;
+}
+dialog.test-editor {
+  margin: auto;
+  width: min(440px, 94vw);
+  height: auto;
+  max-height: 90dvh;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--card);
+}
+.test-editor form {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.test-editor label {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.test-editor textarea,
+.test-editor input,
+.test-editor select {
+  border: 1px solid var(--border);
+  background: var(--background);
+  border-radius: 10px;
+  padding: 10px;
+  outline-color: var(--primary);
+  min-width: 0;
+  width: 100%;
+  color: var(--foreground);
+}
+.test-editor textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+.test-editor textarea:focus-visible {
+  outline: 2px solid var(--primary);
+}
+.test-editor .pill {
+  justify-content: center;
+  color: var(--background);
+  background: var(--primary);
+  font-weight: 600;
+}
