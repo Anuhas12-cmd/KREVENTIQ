@@ -1236,6 +1236,53 @@ dialog.source-picker {
 .review-queue {
   margin-bottom: 20px;
 }
+.citation-audit,
+.citation-results {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex-basis: 100%;
+  min-width: 0;
+}
+.citation-audit {
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--background);
+}
+.citation-audit small {
+  flex: 1 1 170px;
+}
+.citation-audit label {
+  font-size: 13px;
+  cursor: pointer;
+  accent-color: var(--primary);
+}
+.citation-results .pill {
+  white-space: normal;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  color: #ffc28c;
+}
+.citation-results .pill[data-match="true"] {
+  color: var(--primary);
+}
+.citation-detail {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.citation-detail strong {
+  color: #ffc28c;
+}
+.citation-detail blockquote {
+  max-height: 35vh;
+  overflow: auto;
+}
 .review-queue .section-title {
   gap: 14px;
 }

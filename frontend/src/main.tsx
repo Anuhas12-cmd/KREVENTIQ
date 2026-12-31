@@ -648,6 +648,7 @@ function App() {
         />
         {insights ? (
           <Insights
+            inspect={inspect}
             threads={threads}
             feedback={feedback}
             loadFeedback={loadFeedback}
@@ -991,7 +992,7 @@ function App() {
         <Evidence
           passage={source}
           close={() => inspect(undefined)}
-          ask={busy ? undefined : () => askAbout(source)}
+          ask={busy || insights ? undefined : () => askAbout(source)}
         />
       )}
     </div>

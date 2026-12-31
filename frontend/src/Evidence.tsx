@@ -16,6 +16,7 @@ import {
   ThumbsDown,
 } from "lucide-react";
 import { api, type Passage, type Rating, type Turn } from "@/lib/api";
+import { checkCitations, type Check } from "./lib/citations";
 
 export function Evidence({
   passage,
@@ -28,29 +29,21 @@ export function Evidence({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [preview, setPreview] = useState(false);
-  const [available, setAvailable] = useState<boolean>();
+  const [check, setCheck] = useState<Check>();
+  const [attempt, retry] = useState(0);
   useEffect(() => {
-    let current = true;
-    api
-      .chunks(passage.source)
-      .then((rows) => {
-        if (current)
-          setAvailable(
-            rows.some(
-              (row) =>
-                row.page === passage.page &&
-                row.number === passage.number &&
-                row.text === passage.text,
-            ),
-          );
+    const controller = new AbortController();
+    setCheck(undefined);
+    setPreview(false);
+    checkCitations([passage], controller.signal)
+      .then((results) => {
+        if (!controller.signal.aborted) setCheck(results.get(passage));
       })
       .catch(() => {
-        if (current) setAvailable(false);
+        if (!controller.signal.aborted) setCheck({ status: "Check failed" });
       });
-    return () => {
-      current = false;
-    };
-  }, [passage]);
+    return () => controller.abort();
+  }, [passage, attempt]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -74,7 +67,7 @@ export function Evidence({
           {passage.source} · Page {passage.page}
         </h3>
         <blockquote className="overflow-auto">{passage.text}</blockquote>
-        {available ? (
+        {check?.status === "Matched" ? (
           <div className="flex gap-4 flex-wrap">
             {ask && (
               <button className="pill ask-passage" onClick={ask}>
@@ -90,13 +83,54 @@ export function Evidence({
             </a>
           </div>
         ) : (
-          <small>
-            {available === false
-              ? "This excerpt could not be matched to the current library. PDF links are unavailable."
-              : "Checking the current library…"}
-          </small>
+          <div className="citation-detail" aria-live="polite">
+            {!check ? (
+              "Checking the current library…"
+            ) : (
+              <>
+                <strong>{check.status}</strong>
+                {check.status === "Moved" ? (
+                  <>
+                    <p>
+                      The same text is now on page {check.current.page}, passage{" "}
+                      {check.current.number}.
+                    </p>
+                    <a
+                      href={api.pdf(check.current)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open current page {check.current.page} <ExternalLink />
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    {check.status === "Changed" && (
+                      <>
+                        <p>Current text at the saved location</p>
+                        <blockquote>{check.current.text}</blockquote>
+                      </>
+                    )}
+                    {check.status === "Multiple matches" && (
+                      <p>
+                        Several passages contain this text. The original
+                        location could not be confirmed.
+                      </p>
+                    )}
+                    {check.status === "Check failed" && (
+                      <p>Could not reach or read the library. Try again.</p>
+                    )}
+                    <p>PDF links are unavailable for the saved excerpt.</p>
+                  </>
+                )}
+                <button className="pill" onClick={() => retry(attempt + 1)}>
+                  Check again
+                </button>
+              </>
+            )}
+          </div>
         )}
-        {preview && (
+        {preview && check?.status === "Matched" && (
           <iframe
             title="Original PDF"
             className="w-full grow min-h-52"

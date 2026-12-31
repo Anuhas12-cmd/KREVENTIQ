@@ -10,18 +10,21 @@ import {
   Target,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { checkCitations, type Check } from "./lib/citations";
 import {
   api,
   type Evaluation,
   type Metrics,
   type Thread,
   type Rating,
+  type Passage,
 } from "./lib/api";
 function percent(value: number) {
   return Math.round(value * 100) + "%";
 }
 type QueueProps = {
+  inspect: (passage: Passage) => void;
   threads: Thread[];
   feedback: Record<string, Rating>;
   openAnswer: (id: string, index: number) => void;
@@ -130,6 +133,7 @@ export function Insights({
   );
 }
 function ReviewQueue({
+  inspect,
   threads,
   feedback,
   openAnswer,
@@ -138,6 +142,11 @@ function ReviewQueue({
   const [done, setDone] = useState(false);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(5);
+  const [checks, setChecks] = useState<Map<Passage, Check>>();
+  const [checking, setChecking] = useState(false);
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
   const items = threads.flatMap(({ id, turns }) =>
     turns
       .flatMap((turn, index) => {
@@ -155,10 +164,32 @@ function ReviewQueue({
       .reverse(),
   );
   const pending = items.filter((item) => !item.reviewed).length;
+  const citations = items.flatMap((item) => item.answer.citations);
+  const matched = citations.filter(
+    (c) => checks?.get(c)?.status === "Matched",
+  ).length;
+  const checked = citations.filter((c) => checks?.has(c)).length;
+  async function audit() {
+    const task = new AbortController();
+    controller.current = task;
+    setChecking(true);
+    setIssuesOnly(false);
+    setChecks(undefined);
+    try {
+      const results = await checkCitations(citations, task.signal);
+      if (!task.signal.aborted) setChecks(results);
+    } catch (error) {
+      if (!task.signal.aborted) throw error;
+    } finally {
+      if (!task.signal.aborted) setChecking(false);
+    }
+  }
   const term = query.trim().toLowerCase();
   const matches = items.filter(
     ({ reviewed, question, answer }) =>
       reviewed === done &&
+      (!issuesOnly ||
+        answer.citations.some((c) => checks?.get(c)?.status !== "Matched")) &&
       (!term ||
         [
           question,
@@ -178,6 +209,39 @@ function ReviewQueue({
         </div>
         <ClipboardCheck />
       </div>
+      {citations.length > 0 && (
+        <div className="citation-audit">
+          <button className="pill" disabled={checking} onClick={audit}>
+            <ShieldCheck />
+            {checking
+              ? "Checking…"
+              : checks
+                ? "Recheck citations"
+                : "Check citations"}
+          </button>
+          <small aria-live="polite">
+            {checks
+              ? matched +
+                " of " +
+                checked +
+                " checked citations matched their saved location."
+              : "Compare all flagged citations with the current library."}
+          </small>
+          {checks && (
+            <label>
+              <input
+                type="checkbox"
+                checked={issuesOnly}
+                onChange={(event) => {
+                  setIssuesOnly(event.target.checked);
+                  setLimit(5);
+                }}
+              />{" "}
+              Issues only
+            </label>
+          )}
+        </div>
+      )}
       <div className="review-tools">
         {[false, true].map((completed) => (
           <button
@@ -207,7 +271,7 @@ function ReviewQueue({
       </div>
       {!matches.length && (
         <small>
-          {term
+          {term || issuesOnly
             ? "No matching answers."
             : done
               ? "No completed reviews yet."
@@ -231,6 +295,23 @@ function ReviewQueue({
           <button className="pill" onClick={() => toggleReview(id, index)}>
             {done ? "Reopen" : "Mark reviewed"}
           </button>
+          {checks && answer.citations.length > 0 && (
+            <div className="citation-results">
+              {answer.citations.map((c) => {
+                const status = checks.get(c)?.status ?? "Unchecked";
+                return (
+                  <button
+                    key={c.id}
+                    className="pill"
+                    data-match={status === "Matched"}
+                    onClick={() => inspect(c)}
+                  >
+                    [{c.id}] {c.source} · p. {c.page} · {status}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       ))}
       {limit < matches.length && (

@@ -104,6 +104,14 @@ async function references(context: ChatContext) {
   return { kind, previous_question, references };
 }
 
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 async function response(path: string, init?: RequestInit) {
   const res = await fetch(root + path, init).catch(() => {
     throw new Error(
@@ -112,7 +120,8 @@ async function response(path: string, init?: RequestInit) {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(
+    throw new ApiError(
+      res.status,
       typeof body?.detail === "string"
         ? body.detail
         : "Request failed (" + res.status + "). Please try again.",
@@ -172,7 +181,8 @@ export const api = {
   metrics: () => request<Metrics>("/metrics"),
   evaluate: () => request<Evaluation>("/evaluate", { method: "POST" }),
   list: () => request<Doc[]>("/documents"),
-  chunks: (name: string) => request<Passage[]>(path(name) + "/chunks"),
+  chunks: (name: string, signal?: AbortSignal) =>
+    request<Passage[]>(path(name) + "/chunks", { signal, cache: "no-store" }),
   pdf: (p: Pick<Passage, "source" | "page">) =>
     root + path(p.source) + "/pdf#page=" + p.page,
   remove: (name: string) => request<void>(path(name), { method: "DELETE" }),
