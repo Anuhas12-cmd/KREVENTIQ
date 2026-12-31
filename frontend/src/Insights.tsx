@@ -78,6 +78,11 @@ export function Insights({ close }: { close: () => void }) {
           }
         />
       </div>
+      <div className="feedback-summary">
+        <strong>Answer feedback</strong>
+        <span>Useful {metrics?.feedback?.useful ?? 0}</span>
+        <span>Needs review {metrics?.feedback?.review ?? 0}</span>
+      </div>
       <section className="benchmark">
         <div className="section-title">
           <div>

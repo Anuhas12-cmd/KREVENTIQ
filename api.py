@@ -81,6 +81,11 @@ class Answer(BaseModel):
     resolved_question: str | None = None
 
 
+class Feedback(BaseModel):
+    rating: Literal["useful", "review"]
+    answer_id: str = Field(pattern=r"^[a-fA-F0-9-]{36}:[0-9]{1,9}$")
+
+
 class Document(BaseModel):
     source: str
     indexed_pages: int
@@ -114,7 +119,7 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
         except Timeout as exc:
             raise RuntimeError("Database busy. Exit the CLI chatbot or stop the other API first.") from exc
 
-    app = FastAPI(title="KREVENTIQ", version="0.11.0", lifespan=lifespan,
+    app = FastAPI(title="KREVENTIQ", version="0.14.0", lifespan=lifespan,
                   description="Local PDF search and cited chat. Start with the sample question below.")
     origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")
                for port in (5173, 8000)]
@@ -197,6 +202,15 @@ def create_app(root=ROOT, folder=DOCUMENTS, snapshot=OUTPUT):
     @app.get("/api/metrics", tags=["Observability"])
     def metrics():
         return app.state.telemetry.summary()
+
+    @app.get("/api/feedback", tags=["Observability"])
+    def ratings():
+        return app.state.telemetry.ratings()
+
+    @app.post("/api/feedback", status_code=204, tags=["Observability"])
+    def feedback(body: Feedback):
+        app.state.telemetry.record(answer_id=body.answer_id, feedback=body.rating)
+        return Response(status_code=204)
 
     @app.post("/api/evaluate", tags=["Observability"])
     def evaluate():

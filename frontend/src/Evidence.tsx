@@ -7,8 +7,15 @@ import {
   useEffect,
   useState,
 } from "react";
-import { ExternalLink, FileText, X, MessageSquare } from "lucide-react";
-import { api, type Passage, type Turn } from "@/lib/api";
+import {
+  ExternalLink,
+  FileText,
+  X,
+  MessageSquare,
+  ThumbsUp,
+  ThumbsDown,
+} from "lucide-react";
+import { api, type Passage, type Rating, type Turn } from "@/lib/api";
 
 export function Evidence({
   passage,
@@ -101,13 +108,66 @@ export function Evidence({
   );
 }
 
+type FeedbackProps = {
+  answerId: string;
+  rating?: Rating;
+  rate: (id: string, value: Rating) => Promise<void>;
+};
+
+function AnswerFeedback({ answerId, rating, rate }: FeedbackProps) {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function submit(value: Rating) {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await rate(answerId, value);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="feedback" role="group" aria-label="Answer feedback">
+      <small aria-live="polite">
+        {failed
+          ? "Rating not saved. Try again."
+          : saving
+            ? "Saving…"
+            : rating === "useful"
+              ? "Marked useful"
+              : rating === "review"
+                ? "Needs review"
+                : "Was this useful?"}
+      </small>
+      {(["useful", "review"] as const).map((value) => (
+        <button
+          key={value}
+          title={
+            value === "useful" ? "Mark answer useful" : "Mark answer for review"
+          }
+          aria-pressed={rating === value}
+          disabled={saving || rating === value}
+          onClick={() => submit(value)}
+        >
+          {value === "useful" ? <ThumbsUp /> : <ThumbsDown />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ResponseView({
   turn,
   fresh,
   draft,
   streamed,
   inspect,
-}: {
+  answerId,
+  rating,
+  rate,
+}: FeedbackProps & {
   turn: Turn;
   fresh: boolean;
   draft?: Draft;
@@ -188,6 +248,12 @@ export function ResponseView({
                   </button>
                 ))}
               </div>
+              <AnswerFeedback
+                key={answerId}
+                answerId={answerId}
+                rating={rating}
+                rate={rate}
+              />
             </>
           )}
           {results?.length === 0 && <p>No passages found.</p>}

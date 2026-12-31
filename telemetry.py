@@ -27,23 +27,35 @@ class Telemetry:
     def record(self, **event):
         event = {"time": datetime.now(timezone.utc).isoformat(), **event}
         with self.lock:
-            self.events.append(event)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(event) + chr(10))
+            self.events.append(event)
+
+    @staticmethod
+    def _ratings(rows):
+        return {e["answer_id"]: e["feedback"] for e in rows
+                if e.get("answer_id") and e.get("feedback") in ("useful", "review")}
+
+    def ratings(self):
+        with self.lock:
+            return self._ratings(self.events)
 
     def summary(self):
         with self.lock:
             rows = list(self.events)
-        completed = [e for e in rows if e.get("status")]
+        completed = [e for e in rows if e.get("status") and "feedback" not in e]
         latencies = [e["latency_ms"] for e in completed if isinstance(e.get("latency_ms"), (int, float))]
         hits = [e for e in completed if e.get("citations", 0) > 0]
+        feedback = Counter(self._ratings(rows).values())
         p95 = sorted(latencies)[min(len(latencies) - 1, max(0, int(len(latencies) * .95) - 1))] if latencies else 0
         return {"requests": len(completed), "evidence_rate": round(len(hits) / len(completed), 3) if completed else 0,
                 "citation_rate": round(sum(e.get("citations", 0) > 0 for e in completed) / len(completed), 3) if completed else 0,
                 "avg_latency_ms": round(sum(latencies) / len(latencies)) if latencies else 0,
                 "p95_latency_ms": round(p95), "modes": dict(Counter(e.get("mode", "unknown") for e in completed)),
-                "recent": rows[-12:]}
+                "feedback": {"useful": feedback["useful"], "review": feedback["review"],
+                             "total": sum(feedback.values())},
+                "recent": completed[-12:]}
 
     def benchmark(self, library):
         results = []

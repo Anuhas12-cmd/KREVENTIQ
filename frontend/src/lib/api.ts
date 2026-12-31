@@ -57,6 +57,7 @@ export type Thread = {
   independent?: boolean;
   sources?: string[];
 };
+export type Rating = "useful" | "review";
 export type Metrics = {
   requests: number;
   evidence_rate: number;
@@ -65,6 +66,7 @@ export type Metrics = {
   p95_latency_ms: number;
   modes: Record<string, number>;
   recent: { mode: string; status: string; latency_ms: number }[];
+  feedback: { useful: number; review: number; total: number };
 };
 export type Evaluation = {
   passed: number;
@@ -159,6 +161,13 @@ async function streamAnswer(
 }
 const path = (source: string) => "/documents/" + encodeURIComponent(source);
 export const api = {
+  ratings: () => request<Record<string, Rating>>("/feedback"),
+  feedback: (body: { rating: Rating; answer_id: string }) =>
+    request<void>("/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   metrics: () => request<Metrics>("/metrics"),
   evaluate: () => request<Evaluation>("/evaluate", { method: "POST" }),
   list: () => request<Doc[]>("/documents"),

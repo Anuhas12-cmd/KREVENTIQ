@@ -1,4 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowUp,
@@ -26,6 +33,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  type Rating,
   type Turn,
   type Doc,
   type Thread,
@@ -217,6 +225,17 @@ function App() {
     pin(passage);
     fail("");
   }
+  const [feedback, setFeedback] = useState<Record<string, Rating>>({});
+  useEffect(() => {
+    api
+      .ratings()
+      .then((saved) => setFeedback((current) => ({ ...saved, ...current })))
+      .catch(() => fail("Could not load saved answer ratings."));
+  }, []);
+  const rate = useCallback(async (answer_id: string, rating: Rating) => {
+    await api.feedback({ answer_id, rating });
+    setFeedback((current) => ({ ...current, [answer_id]: rating }));
+  }, []);
   const home = !library && !thread && !busy;
   const samples =
     docs?.some((d) => d.source === "moonleaf.pdf") &&
@@ -661,6 +680,9 @@ function App() {
                       draft={turn === pending ? pending.draft : undefined}
                       streamed={turn === latest && turn === streamed.current}
                       inspect={inspect}
+                      answerId={active + ":" + i}
+                      rating={feedback[active + ":" + i]}
+                      rate={rate}
                     />
                   ))}
                 </div>

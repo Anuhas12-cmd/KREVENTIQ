@@ -43,6 +43,22 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(sum(d["chunks"] for d in docs), 5)
         self.assertEqual(self.client.delete("/api/documents/moonleaf.pdf").status_code, 403)
 
+    def test_feedback(self):
+        from telemetry import Telemetry
+
+        before = self.client.get("/api/metrics").json()
+        key = "83a09713-4275-4998-b3d8-b1ed776ed676:"
+        for index, rating in [(0, "useful"), (0, "useful"), (1, "useful"), (0, "review")]:
+            response = self.client.post("/api/feedback", json={"answer_id": key + str(index), "rating": rating})
+            self.assertEqual(response.status_code, 204)
+        for answer_id, rating in [(key + "0", "unknown"), ("bad", "review")]:
+            self.assertEqual(self.client.post("/api/feedback", json={
+                "answer_id": answer_id, "rating": rating}).status_code, 422)
+        before["feedback"] = {"total": 2, "useful": 1, "review": 1}
+        self.assertEqual(self.client.get("/api/metrics").json(), before)
+        self.assertEqual(self.client.get("/api/feedback").json(), {key + "0": "review", key + "1": "useful"})
+        self.assertEqual(Telemetry(self.app.state.telemetry.path).summary(), before)
+
     def test_chat(self):
         result = self.client.post("/api/chat", json={"question": "Compare borrowing policies for physical books and e-books."}).json()
         self.assertEqual(result["status"], "comparison")

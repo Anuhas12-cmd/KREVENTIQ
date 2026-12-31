@@ -1176,3 +1176,59 @@ dialog.source-picker {
     padding: 7px;
   }
 }
+.feedback {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 13px;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+}
+.feedback small {
+  margin-right: 3px;
+}
+.feedback button {
+  padding: 5px;
+  color: var(--secondary);
+}
+.feedback button:hover {
+  color: var(--primary);
+  background: var(--muted);
+}
+.feedback svg {
+  width: 15px;
+  height: 15px;
+}
+.feedback-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 20px;
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+  font-size: 13px;
+  color: var(--secondary);
+}
+.feedback-summary strong {
+  color: var(--foreground);
+  margin-left: 0;
+}
+.feedback-summary span {
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+.feedback,
+.feedback-summary {
+  flex-wrap: wrap;
+}
+.feedback button {
+  border-radius: 7px;
+}
+.feedback button[aria-pressed="true"] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  opacity: 1;
+  cursor: default;
+}
