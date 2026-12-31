@@ -1,3 +1,5 @@
+import { Sparkles } from "lucide-react";
+import { routeQuestion } from "./lib/router";
 import {
   memo,
   useCallback,
@@ -157,10 +159,28 @@ function App() {
   const [source, inspect] = useState<Passage>();
   const [pinned, pin] = useState<Passage>();
   const [sources, setSources] = useState<string[]>();
-  const [mode, setMode] = useState<Mode>("chat");
+  const [selection, selectMode] = useState<Mode | "auto">("auto");
+  const [route, setRoute] = useState(() => routeQuestion(""));
+  const automatic = selection === "auto";
+  const mode = automatic ? route.mode : selection;
+  function setMode(next: Mode | "auto") {
+    if (next !== "chat") pin(undefined);
+    selectMode(next);
+    fail("");
+  }
   const [asOf, setAsOf] = useState("");
   const [version, setVersion] = useState("");
-  const tool = toolFor(mode);
+  const tool = toolFor(automatic ? "chat" : mode);
+  const [dateOverride, changeDate] = useState<string>();
+  const [versionOverride, changeVersion] = useState<string>();
+  const dateValue = automatic ? (dateOverride ?? route.date ?? "") : asOf;
+  const versionValue = automatic
+    ? (versionOverride ?? route.version ?? "")
+    : version;
+  const reason =
+    mode === "chronos" && dateValue
+      ? "Check the policy on one date."
+      : route.reason;
   const [hasDraft, setHasDraft] = useState(false);
   const [pending, setPending] = useState<
     Turn & { draft: Draft; controller: AbortController }
@@ -171,7 +191,22 @@ function App() {
   const origin = useRef<number | undefined>(undefined);
   function edit(text: string) {
     if (input.current) input.current.value = text;
+    updateDraft(text);
+  }
+  function updateDraft(text: string) {
     setHasDraft(Boolean(text.trim()));
+    const next = routeQuestion(text);
+    setRoute((prev) =>
+      prev.mode === next.mode &&
+      prev.reason === next.reason &&
+      prev.date === next.date &&
+      prev.version === next.version
+        ? prev
+        : next,
+    );
+    if (error === "Choose an effective date for Chronos.") fail("");
+    changeDate(undefined);
+    changeVersion(undefined);
   }
   const [busy, setBusy] = useState("");
   const [error, fail] = useState("");
@@ -382,7 +417,7 @@ function App() {
     setSources(threads.find((t) => t.id === id)?.sources);
     pin(undefined);
     const last = threads.find((t) => t.id === id)?.turns.at(-1);
-    setMode(last?.mode ?? "chat");
+    selectMode(!last || last.autoReason ? "auto" : last.mode);
     setAsOf(last?.filters?.as_of ?? "");
     setVersion(last?.filters?.version?.toString() ?? "");
     setLatest(undefined);
@@ -396,7 +431,7 @@ function App() {
     if (!files) input.current?.focus();
   }
   function send() {
-    const question = input.current?.value.trim();
+    const question = input.current?.value.trim() ?? "";
     if (!question || busy) return;
     if (sources?.some((s) => !docs?.some((d) => d.source === s))) {
       fail(
@@ -404,18 +439,28 @@ function App() {
       );
       return;
     }
-    if (mode === "chronos" && !asOf) {
+    if (mode === "chronos" && !dateValue) {
       fail("Choose an effective date for Chronos.");
       return;
     }
     const filters =
       mode === "chronos"
-        ? { as_of: asOf, version: version ? Number(version) : undefined }
+        ? {
+            as_of: dateValue,
+            version: versionValue ? Number(versionValue) : undefined,
+          }
         : undefined;
     if (home) origin.current = composer.current?.getBoundingClientRect().top;
     setLatest(undefined);
     const controller = new AbortController();
     const draft = createDraft();
+    function restoreDraft() {
+      edit(question);
+      if (automatic && filters) {
+        changeDate(dateValue);
+        changeVersion(versionValue);
+      }
+    }
     setPending({ question, mode, controller, draft, filters, sources });
     edit("");
     void run(
@@ -433,12 +478,13 @@ function App() {
             sources,
           );
           if (controller.signal.aborted) {
-            edit(question);
+            restoreDraft();
             return;
           }
+          if (automatic) turn.autoReason = reason;
           if (draft.snapshot().length) streamed.current = turn;
         } catch (error) {
-          edit(question);
+          restoreDraft();
           if (controller.signal.aborted) return;
           throw error;
         } finally {
@@ -528,7 +574,6 @@ function App() {
             className="nav new"
             onClick={() => {
               navigate();
-              setMode("chat");
             }}
           >
             <SquarePen />
@@ -901,7 +946,7 @@ function App() {
                           : "Ask KREVENTIQ anything…"
                       : "Search for a passage…")
                   }
-                  onChange={(e) => setHasDraft(Boolean(e.target.value.trim()))}
+                  onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (
                       e.key === "Enter" &&
@@ -913,15 +958,24 @@ function App() {
                     }
                   }}
                 />
+                {automatic && hasDraft && (
+                  <div className="route-preview" aria-live="polite">
+                    <strong>Auto / {toolFor(mode)?.name ?? "Chat"}</strong>{" "}
+                    {reason}
+                  </div>
+                )}
                 {mode === "chronos" && (
                   <div className="date-filters">
                     <label>
                       As of{" "}
                       <input
                         type="date"
-                        value={asOf}
+                        value={dateValue}
                         disabled={!!busy}
-                        onChange={(e) => setAsOf(e.target.value)}
+                        onChange={(e) => {
+                          (automatic ? changeDate : setAsOf)(e.target.value);
+                          fail("");
+                        }}
                       />
                     </label>
                     <label>
@@ -930,10 +984,12 @@ function App() {
                         inputMode="numeric"
                         maxLength={6}
                         placeholder="Any"
-                        value={version}
+                        value={versionValue}
                         disabled={!!busy}
                         onChange={(e) =>
-                          setVersion(e.target.value.replace(/\D/g, ""))
+                          (automatic ? changeVersion : setVersion)(
+                            e.target.value.replace(/\D/g, ""),
+                          )
                         }
                       />
                     </label>
@@ -949,9 +1005,19 @@ function App() {
                   </button>
                   <div className="modes">
                     <button
+                      aria-label="Auto"
+                      title="Choose a tool from the question"
+                      disabled={!!busy || !!pinned}
+                      aria-pressed={automatic}
+                      onClick={() => setMode("auto")}
+                    >
+                      <Sparkles />
+                      <span>Auto</span>
+                    </button>
+                    <button
                       aria-label="Chat"
                       disabled={!!busy}
-                      aria-pressed={mode === "chat"}
+                      aria-pressed={selection === "chat"}
                       onClick={() => setMode("chat")}
                     >
                       <MessageSquare />
@@ -967,7 +1033,7 @@ function App() {
                       <span>Search</span>
                     </button>
                     <ToolPicker
-                      mode={mode}
+                      mode={automatic ? "chat" : mode}
                       setMode={setMode}
                       disabled={!!busy}
                     />

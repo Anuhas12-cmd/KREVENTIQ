@@ -44,6 +44,7 @@ export type Analysis = {
 };
 export type Filters = { as_of?: string; version?: number };
 export type Turn = {
+  autoReason?: string;
   reviewed?: boolean;
   sources?: string[];
   question: string;

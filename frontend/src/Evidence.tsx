@@ -251,9 +251,14 @@ export function ResponseView({
         draft && <LiveDraft draft={draft} mode={turn.mode} />
       ) : (
         <div className="reply" aria-live={fresh ? "polite" : "off"}>
-          <h3 className="flex gap-2 items-center mb-3">
+          <h3 className="flex flex-wrap gap-2 items-center mb-3">
             <img src="/mark.svg" width="20" alt="" />
             {tool?.name ?? (answer ? "KREVENTIQ" : "Search results")}
+            {turn.autoReason && (
+              <small className="route-tag" title={turn.autoReason}>
+                Auto{turn.mode === "chat" ? " / Chat" : ""}
+              </small>
+            )}
             {filters?.as_of && (
               <small>
                 {filters.as_of}
@@ -365,7 +370,7 @@ function LiveDraft({ draft, mode }: { draft: Draft; mode: Turn["mode"] }) {
     );
   return (
     <div className="live-reply">
-      <h3 className="flex gap-2 items-center mb-3">
+      <h3 className="flex flex-wrap gap-2 items-center mb-3">
         <img src="/mark.svg" width="20" alt="" />
         KREVENTIQ <small role="status">Draft · Checking sources</small>
       </h3>
